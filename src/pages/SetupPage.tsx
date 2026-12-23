@@ -8,17 +8,15 @@ import {
   IndianRupee,
   Lock,
   RefreshCw,
-  Repeat,
   Upload,
 } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { db } from '../db/database';
 import { clearAllDataFresh, resetAndSeedDemoData } from '../db/seed';
-import { mealLabel, WEEKDAY_NAMES } from '../i18n/translations';
+import { mealLabel, unitLabel, WEEKDAY_NAMES } from '../i18n/translations';
 import { tiffinRepository } from '../repositories/tiffinRepository';
 import { countUnsyncedRecords, setUserPinInNeon } from '../services/syncService';
 import type {
-  BillingFrequency,
   BillingUnit,
   DatabaseBackupPayload,
   MealType,
@@ -51,14 +49,15 @@ export function SetupPage() {
 
   const rooms = useLiveQuery(() => db.rooms.toArray(), []) ?? [];
   const pricingRules = useLiveQuery(() => db.pricingRules.toArray(), []) ?? [];
-  const subscriptions = useLiveQuery(() => db.subscriptions.toArray(), []) ?? [];
   const schedules = useLiveQuery(() => db.recurringSchedules.toArray(), []) ?? [];
   const roomMap = new Map(rooms.map((r) => [r.id, r]));
 
   // Settings form
   const [bizName, setBizName] = useState(settings.businessName);
   const [upiId, setUpiId] = useState(settings.upiId);
-  const [billingUnit, setBillingUnit] = useState<BillingUnit>(settings.billingUnit);
+  const [billingUnit, setBillingUnit] = useState<BillingUnit>(
+    settings.billingUnit === 'tiffin' ? 'tiffin' : 'bhakri'
+  );
   const [weekStartDay, setWeekStartDay] = useState<number>(settings.weekStartDay);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
 
@@ -66,17 +65,9 @@ export function SetupPage() {
   const [priceScope, setPriceScope] = useState<'global' | 'room'>('global');
   const [priceRoomId, setPriceRoomId] = useState('');
   const [priceMealType, setPriceMealType] = useState<MealType>('lunch');
-  const [priceValue, setPriceValue] = useState<number>(70);
+  const [priceUnit, setPriceUnit] = useState<BillingUnit>('bhakri');
+  const [priceValue, setPriceValue] = useState<number>(25);
   const [priceEffectiveFrom, setPriceEffectiveFrom] = useState(todayIso());
-
-  // Subscription form
-  const [subRoomId, setSubRoomId] = useState('');
-  const [subName, setSubName] = useState('Monthly Tiffin Plan');
-  const [subMeals, setSubMeals] = useState<MealType[]>(['lunch', 'dinner']);
-  const [subAmount, setSubAmount] = useState(3600);
-  const [subFreq, setSubFreq] = useState<BillingFrequency>('monthly');
-  const [subStart, setSubStart] = useState(todayIso());
-  const [subEnd, setSubEnd] = useState(todayIso());
 
   // Schedule form
   const [schRoomId, setSchRoomId] = useState('');
@@ -115,23 +106,9 @@ export function SetupPage() {
       scope: priceScope,
       roomId: priceScope === 'room' ? priceRoomId || rooms[0]?.id : undefined,
       mealType: priceMealType,
+      billingUnit: priceUnit,
       price: Number(priceValue),
       effectiveFrom: priceEffectiveFrom,
-    });
-  };
-
-  const handleAddSub = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const rId = subRoomId || rooms[0]?.id;
-    if (!rId || subMeals.length === 0) return;
-    await tiffinRepository.createSubscription({
-      roomId: rId,
-      planName: subName,
-      mealTypes: subMeals,
-      amount: Number(subAmount),
-      frequency: subFreq,
-      startDate: subStart,
-      endDate: subEnd,
     });
   };
 
@@ -215,10 +192,8 @@ export function SetupPage() {
                 onChange={(e) => setBillingUnit(e.target.value as BillingUnit)}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
               >
-                <option value="thali">Thali</option>
-                <option value="serving">Serving</option>
-                <option value="bhakri">Bhakri</option>
-                <option value="plate">Plate</option>
+                <option value="bhakri">{unitLabel('bhakri', lang)}</option>
+                <option value="tiffin">{unitLabel('tiffin', lang)}</option>
               </select>
             </div>
             <div>
@@ -313,6 +288,18 @@ export function SetupPage() {
               <option value="lunch">Lunch</option>
               <option value="dinner">Dinner</option>
             </select>
+            <select
+              value={priceUnit}
+              onChange={(e) => {
+                const nextUnit = e.target.value as BillingUnit;
+                setPriceUnit(nextUnit);
+                setPriceValue(nextUnit === 'tiffin' ? 85 : 25);
+              }}
+              className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white"
+            >
+              <option value="bhakri">{unitLabel('bhakri', lang)}</option>
+              <option value="tiffin">{unitLabel('tiffin', lang)}</option>
+            </select>
             <input
               type="number"
               min={1}
@@ -353,7 +340,7 @@ export function SetupPage() {
                   {rule.scope === 'global'
                     ? 'Global Default'
                     : roomMap.get(rule.roomId ?? '')?.name}{' '}
-                  • {mealLabel(rule.mealType, lang)}
+                  • {mealLabel(rule.mealType, lang)} ({unitLabel(rule.billingUnit ?? 'bhakri', lang)})
                 </p>
                 <p className="text-slate-500">
                   {formatCurrency(rule.price)} • From {rule.effectiveFrom}
@@ -371,118 +358,6 @@ export function SetupPage() {
           ))}
         </div>
       </section>
-
-      {/* Fixed Subscriptions */}
-      {!isMember && (
-        <section className="soft-card stagger-card p-4 sm:p-5 space-y-3">
-          <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-            <Repeat className="w-4 h-4 text-emerald-600" />
-            {t.setup.subscriptions}
-          </h3>
-
-          {isAdmin && (
-            <form onSubmit={handleAddSub} className="grid sm:grid-cols-3 gap-2.5 text-xs">
-              <select
-                value={subRoomId || rooms[0]?.id || ''}
-                onChange={(e) => setSubRoomId(e.target.value)}
-                className="rounded-xl border border-slate-300 px-3 py-2 bg-white"
-              >
-                {rooms.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                value={subName}
-                onChange={(e) => setSubName(e.target.value)}
-                placeholder="Plan Name"
-                className="rounded-xl border border-slate-300 px-3 py-2"
-              />
-              <input
-                type="number"
-                value={subAmount}
-                onChange={(e) => setSubAmount(Number(e.target.value))}
-                placeholder="Plan Amount (₹)"
-                className="rounded-xl border border-slate-300 px-3 py-2"
-              />
-              <select
-                value={subFreq}
-                onChange={(e) => setSubFreq(e.target.value as BillingFrequency)}
-                className="rounded-xl border border-slate-300 px-3 py-2 bg-white"
-              >
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-              </select>
-              <input
-                type="date"
-                value={subStart}
-                onChange={(e) => setSubStart(e.target.value)}
-                className="rounded-xl border border-slate-300 px-3 py-2"
-              />
-              <input
-                type="date"
-                value={subEnd}
-                onChange={(e) => setSubEnd(e.target.value)}
-                className="rounded-xl border border-slate-300 px-3 py-2"
-              />
-              <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  {(['breakfast', 'lunch', 'dinner'] as MealType[]).map((m) => (
-                    <label key={m} className="flex items-center gap-1">
-                      <input
-                        type="checkbox"
-                        checked={subMeals.includes(m)}
-                        onChange={() =>
-                          setSubMeals((prev) =>
-                            prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]
-                          )
-                        }
-                      />
-                      {mealLabel(m, lang)}
-                    </label>
-                  ))}
-                </div>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold"
-                >
-                  Add Subscription
-                </button>
-              </div>
-            </form>
-          )}
-
-          <div className="space-y-2">
-            {subscriptions
-              .filter((s) => isAdmin || s.roomId === currentUser.roomId)
-              .map((s) => (
-                <div
-                  key={s.id}
-                  className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between text-xs"
-                >
-                  <div>
-                    <p className="font-semibold text-slate-800">
-                      {roomMap.get(s.roomId)?.name} • {s.planName} ({formatCurrency(s.amount)} /{' '}
-                      {s.frequency})
-                    </p>
-                    <p className="text-slate-500">
-                      Meals: {s.mealTypes.join(', ')} • {s.startDate} to {s.endDate}
-                    </p>
-                  </div>
-                  {isAdmin && (
-                    <button
-                      onClick={() => tiffinRepository.toggleSubscription(s.id, !s.isActive)}
-                      className="text-orange-600 font-semibold hover:underline"
-                    >
-                      {s.isActive ? 'Pause' : 'Activate'}
-                    </button>
-                  )}
-                </div>
-              ))}
-          </div>
-        </section>
-      )}
 
       {/* Recurring Schedules */}
       {!isMember && (

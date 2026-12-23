@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS pricing_rules (
   scope TEXT NOT NULL CHECK (scope IN ('global', 'room')),
   room_id UUID REFERENCES rooms(id) ON DELETE CASCADE,
   meal_type TEXT NOT NULL CHECK (meal_type IN ('breakfast', 'lunch', 'dinner')),
+  billing_unit TEXT NOT NULL DEFAULT 'bhakri',
   price NUMERIC(10, 2) NOT NULL,
   effective_from TEXT NOT NULL,
   effective_to TEXT,

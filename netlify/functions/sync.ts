@@ -83,9 +83,21 @@ export const handler: Handler = async (event) => {
         }
       }
 
-      // 2. Rooms (Admin only)
-      if (isAdmin && payload.rooms?.length) {
+      // 2. Rooms (Admin, or Primary Customer updating own contact/name)
+      if (payload.rooms?.length && (isAdmin || claims.role === 'customer')) {
         for (const r of payload.rooms) {
+          if (!isAdmin) {
+            if (r.id === userRoomId) {
+              await sql`
+                UPDATE rooms SET
+                  primary_customer_name = ${String(r.primaryCustomerName)},
+                  contact_phone = ${String(r.contactPhone || '')},
+                  updated_at = ${iso(r.updatedAt)}
+                WHERE id = ${userRoomId} AND ${iso(r.updatedAt)} >= updated_at
+              `;
+            }
+            continue;
+          }
           await sql`
             INSERT INTO rooms (
               id, room_number, name, primary_customer_id, primary_customer_name,
@@ -116,10 +128,26 @@ export const handler: Handler = async (event) => {
         }
       }
 
-      // 3. Members (Admin or Primary Customer for their own room)
-      if (payload.members?.length && (isAdmin || claims.role === 'customer')) {
+      // 3. Members (Admin, Primary Customer for their own room, or Member updating self)
+      if (payload.members?.length) {
         for (const m of payload.members) {
-          if (!isAdmin && m.roomId !== userRoomId) continue;
+          if (
+            !isAdmin &&
+            !(claims.role === 'customer' && m.roomId === userRoomId) &&
+            !(claims.role === 'member' && m.id === claims.memberId)
+          ) {
+            continue;
+          }
+          if (claims.role === 'member') {
+            await sql`
+              UPDATE members SET
+                name = ${String(m.name)},
+                phone = ${m.phone ? String(m.phone) : null},
+                updated_at = ${iso(m.updatedAt)}
+              WHERE id = ${String(claims.memberId)} AND ${iso(m.updatedAt)} >= updated_at
+            `;
+            continue;
+          }
           await sql`
             INSERT INTO members (
               id, room_id, name, phone, is_primary, can_login, is_active,
@@ -143,10 +171,22 @@ export const handler: Handler = async (event) => {
         }
       }
 
-      // 4. Users (Admin or Primary Customer adding member accounts for their room)
-      if (payload.users?.length && (isAdmin || claims.role === 'customer')) {
+      // 4. Users (Admin, Customer adding room members, or any user updating own profile)
+      if (payload.users?.length) {
         for (const u of payload.users) {
-          if (!isAdmin && (u.roomId !== userRoomId || u.role !== 'member')) continue;
+          if (!isAdmin && u.id === claims.userId) {
+            await sql`
+              UPDATE users SET
+                name = ${String(u.name)},
+                phone = ${String(u.phone || '')},
+                updated_at = ${iso(u.updatedAt)}
+              WHERE id = ${claims.userId} AND ${iso(u.updatedAt)} >= updated_at
+            `;
+            continue;
+          }
+          if (!isAdmin && !(claims.role === 'customer' && u.roomId === userRoomId && u.role === 'member')) {
+            continue;
+          }
           // Never insert duplicate admin rows from local placeholder seeds
           if (u.role === 'admin') {
             await sql`
@@ -187,15 +227,16 @@ export const handler: Handler = async (event) => {
         for (const p of payload.pricingRules) {
           await sql`
             INSERT INTO pricing_rules (
-              id, scope, room_id, meal_type, price, effective_from, effective_to,
+              id, scope, room_id, meal_type, billing_unit, price, effective_from, effective_to,
               is_active, created_at, updated_at, deleted_at
             ) VALUES (
               ${String(p.id)}, ${String(p.scope)}, ${p.roomId ? String(p.roomId) : null},
-              ${String(p.mealType)}, ${Number(p.price)}, ${String(p.effectiveFrom)},
+              ${String(p.mealType)}, ${String(p.billingUnit || 'bhakri')}, ${Number(p.price)}, ${String(p.effectiveFrom)},
               ${p.effectiveTo ? String(p.effectiveTo) : null}, ${Boolean(p.isActive ?? true)},
               ${iso(p.createdAt)}, ${iso(p.updatedAt)}, ${p.deletedAt ? iso(p.deletedAt) : null}
             )
             ON CONFLICT (id) DO UPDATE SET
+              billing_unit = EXCLUDED.billing_unit,
               price = EXCLUDED.price,
               effective_from = EXCLUDED.effective_from,
               effective_to = EXCLUDED.effective_to,
@@ -569,6 +610,7 @@ export const handler: Handler = async (event) => {
           scope: p.scope,
           roomId: p.room_id ?? undefined,
           mealType: p.meal_type,
+          billingUnit: p.billing_unit ?? 'bhakri',
           price: Number(p.price),
           effectiveFrom: p.effective_from,
           effectiveTo: p.effective_to ?? undefined,

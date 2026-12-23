@@ -163,6 +163,7 @@ export async function ensureSchema(): Promise<void> {
       scope TEXT NOT NULL,
       room_id UUID REFERENCES rooms(id) ON DELETE CASCADE,
       meal_type TEXT NOT NULL,
+      billing_unit TEXT NOT NULL DEFAULT 'bhakri',
       price NUMERIC(10, 2) NOT NULL,
       effective_from TEXT NOT NULL,
       effective_to TEXT,
@@ -171,6 +172,11 @@ export async function ensureSchema(): Promise<void> {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       deleted_at TIMESTAMPTZ
     )
+  `;
+
+  await sql`
+    ALTER TABLE pricing_rules
+    ADD COLUMN IF NOT EXISTS billing_unit TEXT NOT NULL DEFAULT 'bhakri'
   `;
 
   await sql`
@@ -366,11 +372,14 @@ export async function ensureSchema(): Promise<void> {
   const existingPrices = await sql`SELECT id FROM pricing_rules LIMIT 1`;
   if (existingPrices.length === 0) {
     await sql`
-      INSERT INTO pricing_rules (id, scope, meal_type, price, effective_from, is_active)
+      INSERT INTO pricing_rules (id, scope, meal_type, billing_unit, price, effective_from, is_active)
       VALUES
-        (${randomUUID()}, 'global', 'breakfast', 40, '2026-01-01', TRUE),
-        (${randomUUID()}, 'global', 'lunch', 70, '2026-01-01', TRUE),
-        (${randomUUID()}, 'global', 'dinner', 70, '2026-01-01', TRUE)
+        (${randomUUID()}, 'global', 'breakfast', 'bhakri', 25, '2026-01-01', TRUE),
+        (${randomUUID()}, 'global', 'lunch', 'bhakri', 25, '2026-01-01', TRUE),
+        (${randomUUID()}, 'global', 'dinner', 'bhakri', 25, '2026-01-01', TRUE),
+        (${randomUUID()}, 'global', 'breakfast', 'tiffin', 85, '2026-01-01', TRUE),
+        (${randomUUID()}, 'global', 'lunch', 'tiffin', 85, '2026-01-01', TRUE),
+        (${randomUUID()}, 'global', 'dinner', 'tiffin', 85, '2026-01-01', TRUE)
     `;
   }
 

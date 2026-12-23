@@ -8,6 +8,7 @@ import type {
   Bill,
   BillLineItem,
   BillingFrequency,
+  BillingUnit,
   DatabaseBackupPayload,
   MealEntry,
   MealEntryMode,
@@ -106,6 +107,60 @@ const rawRepository = {
     };
     await db.settings.put(updated);
     return updated;
+  },
+
+  async updateProfile(
+    userId: string,
+    input: { name: string; phone: string; businessName?: string; upiId?: string }
+  ): Promise<void> {
+    const user = await db.users.get(userId);
+    const ts = nowIso();
+    const cleanName = input.name.trim();
+    const cleanPhone = input.phone.trim();
+
+    await db.transaction('rw', db.users, db.members, db.rooms, db.settings, async () => {
+      if (user) {
+        await db.users.update(userId, {
+          name: cleanName,
+          phone: cleanPhone,
+          updatedAt: ts,
+          syncStatus: 'local',
+        });
+
+        if (user.memberId) {
+          await db.members.update(user.memberId, {
+            name: cleanName,
+            phone: cleanPhone || undefined,
+            updatedAt: ts,
+            syncStatus: 'local',
+          });
+        }
+
+        if (user.role === 'customer' && user.roomId) {
+          await db.rooms.update(user.roomId, {
+            primaryCustomerName: cleanName,
+            contactPhone: cleanPhone,
+            updatedAt: ts,
+            syncStatus: 'local',
+          });
+        }
+      }
+
+      if (user?.role === 'admin' && (input.businessName !== undefined || input.upiId !== undefined)) {
+        const existing = await db.settings.get('default');
+        if (existing) {
+          await db.settings.put({
+            ...existing,
+            adminName: cleanName,
+            adminPhone: cleanPhone,
+            businessName: input.businessName?.trim() || existing.businessName,
+            upiId: input.upiId?.trim() ?? existing.upiId,
+            updatedAt: ts,
+            syncStatus: 'local',
+          });
+        }
+      }
+    });
   },
 
   // --- Rooms & Members ---
@@ -282,6 +337,80 @@ const rawRepository = {
     await db.members.update(memberId, { isActive, updatedAt: nowIso(), syncStatus: 'local' });
   },
 
+  async updateRoomMember(
+    memberId: string,
+    patch: { name: string; phone?: string; canLogin: boolean; isActive: boolean }
+  ): Promise<void> {
+    const member = await db.members.get(memberId);
+    if (!member) return;
+    const ts = nowIso();
+    const cleanName = patch.name.trim();
+    const cleanPhone = patch.phone?.trim() ?? '';
+
+    await db.transaction('rw', db.members, db.users, db.rooms, async () => {
+      await db.members.update(memberId, {
+        name: cleanName,
+        phone: cleanPhone || undefined,
+        canLogin: member.isPrimary ? true : patch.canLogin,
+        isActive: member.isPrimary ? true : patch.isActive,
+        updatedAt: ts,
+        syncStatus: 'local',
+      });
+
+      if (member.isPrimary) {
+        const room = await db.rooms.get(member.roomId);
+        await db.rooms.update(member.roomId, {
+          primaryCustomerName: cleanName,
+          contactPhone: cleanPhone,
+          updatedAt: ts,
+          syncStatus: 'local',
+        });
+        if (room?.primaryCustomerId) {
+          await db.users.update(room.primaryCustomerId, {
+            name: cleanName,
+            phone: cleanPhone,
+            updatedAt: ts,
+            syncStatus: 'local',
+          });
+        }
+        return;
+      }
+
+      const existingUsers = await db.users.toArray();
+      const linkedUser = existingUsers.find((u) => u.memberId === memberId);
+
+      if (patch.canLogin) {
+        if (linkedUser) {
+          await db.users.update(linkedUser.id, {
+            name: cleanName,
+            phone: cleanPhone,
+            isActive: patch.isActive,
+            updatedAt: ts,
+            syncStatus: 'local',
+          });
+        } else {
+          await db.users.add({
+            ...makeBase(),
+            name: cleanName,
+            phone: cleanPhone,
+            role: 'member',
+            roomId: member.roomId,
+            memberId,
+            isActive: patch.isActive,
+          });
+        }
+      } else if (linkedUser) {
+        await db.users.update(linkedUser.id, {
+          name: cleanName,
+          phone: cleanPhone,
+          isActive: false,
+          updatedAt: ts,
+          syncStatus: 'local',
+        });
+      }
+    });
+  },
+
   async enableMemberLogin(memberId: string): Promise<void> {
     const member = await db.members.get(memberId);
     if (!member) return;
@@ -313,6 +442,7 @@ const rawRepository = {
     scope: 'global' | 'room';
     roomId?: string;
     mealType: MealType;
+    billingUnit: BillingUnit;
     price: number;
     effectiveFrom: string;
     effectiveTo?: string;
@@ -322,6 +452,7 @@ const rawRepository = {
       scope: input.scope,
       roomId: input.scope === 'room' ? input.roomId : undefined,
       mealType: input.mealType,
+      billingUnit: input.billingUnit,
       price: input.price,
       effectiveFrom: input.effectiveFrom,
       effectiveTo: input.effectiveTo || undefined,
@@ -332,13 +463,23 @@ const rawRepository = {
   },
 
   async togglePricingRule(ruleId: string, isActive: boolean): Promise<void> {
-    await db.pricingRules.update(ruleId, { isActive, updatedAt: nowIso() });
+    await db.pricingRules.update(ruleId, { isActive, updatedAt: nowIso(), syncStatus: 'local' });
   },
 
-  async resolveMealPrice(roomId: string, mealType: MealType, date: string): Promise<number> {
+  async resolveMealPrice(
+    roomId: string,
+    mealType: MealType,
+    date: string,
+    billingUnit?: BillingUnit
+  ): Promise<number> {
+    const settings = await db.settings.get('default');
+    const unit: BillingUnit =
+      billingUnit ?? (settings?.billingUnit === 'tiffin' ? 'tiffin' : 'bhakri');
+
     const allRules = await db.pricingRules.where('mealType').equals(mealType).toArray();
     const active = allRules.filter((r) => {
       if (!r.isActive || r.deletedAt) return false;
+      if ((r.billingUnit ?? 'bhakri') !== unit) return false;
       if (r.effectiveFrom > date) return false;
       if (r.effectiveTo && date > r.effectiveTo) return false;
       return true;
@@ -354,7 +495,7 @@ const rawRepository = {
       .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
     if (globalRules.length > 0) return globalRules[0].price;
 
-    return mealType === 'breakfast' ? 40 : 70;
+    return unit === 'tiffin' ? 85 : 25;
   },
 
   async isMealCoveredBySubscription(roomId: string, mealType: MealType, date: string): Promise<boolean> {
@@ -454,14 +595,24 @@ const rawRepository = {
       entryMode: MealEntryMode;
       totalQuantity: number;
       memberAllocations: MemberAllocation[];
+      billingUnit?: BillingUnit;
       notes?: string;
       scheduleId?: string;
     },
     actor: UserAccount
   ): Promise<MealEntry> {
+    if (input.mealDate > todayIso()) {
+      throw new Error('Future meal dates are not allowed.');
+    }
     const settings = await db.settings.get('default');
-    const billingUnit = settings?.billingUnit ?? 'thali';
-    const priceSnapshot = await this.resolveMealPrice(input.roomId, input.mealType, input.mealDate);
+    const billingUnit: BillingUnit =
+      input.billingUnit ?? (settings?.billingUnit === 'tiffin' ? 'tiffin' : 'bhakri');
+    const priceSnapshot = await this.resolveMealPrice(
+      input.roomId,
+      input.mealType,
+      input.mealDate,
+      billingUnit
+    );
     const coveredBySubscription = await this.isMealCoveredBySubscription(
       input.roomId,
       input.mealType,

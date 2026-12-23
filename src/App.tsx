@@ -4,6 +4,7 @@ import {
   Bell,
   Building2,
   DownloadCloud,
+  Edit3,
   Languages,
   LogOut,
   ReceiptIndianRupee,
@@ -16,6 +17,7 @@ import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
+import { ProfileModal } from './components/ProfileModal';
 import { AppProvider } from './context/AppContext';
 import { useApp } from './context/useApp';
 import { db } from './db/database';
@@ -49,6 +51,7 @@ function AppShell() {
 
   const [activeTab, setActiveTab] = useState<TabKey>('rooms');
   const [notifOpen, setNotifOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [openAddRoomTrigger, setOpenAddRoomTrigger] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
 
@@ -138,14 +141,20 @@ function AppShell() {
       {/* Frosted Glass Top Header */}
       <header className="sticky top-0 z-30 bg-[#EEF4EF]/52 backdrop-blur-2xl border-b border-white/65 shadow-[0_6px_24px_-12px_rgba(24,46,28,0.12)] print:hidden">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-2.5 pb-2 flex items-center justify-between gap-2">
-          {/* Avatar + App/Account Name (No Greeting) */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-full bg-[#3B5E3C]/85 backdrop-blur-md text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm ring-2 ring-white/85">
+          {/* Avatar + App/Account Name (Tap to Edit Profile) */}
+          <button
+            type="button"
+            onClick={() => setProfileOpen(true)}
+            title="Edit Profile"
+            className="flex items-center gap-2.5 min-w-0 text-left group"
+          >
+            <div className="w-9 h-9 rounded-full bg-[#3B5E3C]/85 backdrop-blur-md text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm ring-2 ring-white/85 group-hover:scale-105 transition">
               {avatarInitials}
             </div>
             <div className="min-w-0">
-              <p className="font-bold text-sm text-[#191B18] truncate leading-tight">
-                {subtitle}
+              <p className="font-bold text-sm text-[#191B18] truncate leading-tight flex items-center gap-1">
+                <span className="truncate">{subtitle}</span>
+                <Edit3 className="w-3 h-3 text-[#3B5E3C] shrink-0 opacity-75" />
               </p>
               {!isOnline && (
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100/80 text-amber-800 text-[10px] font-semibold">
@@ -153,7 +162,7 @@ function AppShell() {
                 </span>
               )}
             </div>
-          </div>
+          </button>
 
           {/* Right Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -290,6 +299,7 @@ function AppShell() {
       </main>
 
       <NotificationsDrawer open={notifOpen} onClose={() => setNotifOpen(false)} />
+      {profileOpen && <ProfileModal onClose={() => setProfileOpen(false)} />}
     </div>
   );
 }

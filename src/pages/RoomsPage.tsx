@@ -5,7 +5,7 @@ import { useApp } from '../context/useApp';
 import { db } from '../db/database';
 import { useModalBackHandler } from '../hooks/useModalBackHandler';
 import { tiffinRepository } from '../repositories/tiffinRepository';
-import type { Room } from '../types/domain';
+import type { Room, RoomMember } from '../types/domain';
 import { formatCurrency } from '../utils/dateUtils';
 
 export function RoomsPage({
@@ -27,8 +27,6 @@ export function RoomsPage({
   const [roomName, setRoomName] = useState('');
   const [primaryName, setPrimaryName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
-  const [billingMode, setBillingMode] = useState<'consumption' | 'subscription'>('consumption');
-  const [mealPrefs, setMealPrefs] = useState('');
   const [extraMembersText, setExtraMembersText] = useState('');
 
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
@@ -36,14 +34,18 @@ export function RoomsPage({
   const [editRoomName, setEditRoomName] = useState('');
   const [editPrimaryName, setEditPrimaryName] = useState('');
   const [editContactPhone, setEditContactPhone] = useState('');
-  const [editBillingMode, setEditBillingMode] = useState<'consumption' | 'subscription'>('consumption');
-  const [editMealPrefs, setEditMealPrefs] = useState('');
   const [editIsActive, setEditIsActive] = useState(true);
 
   const [addingMemberRoomId, setAddingMemberRoomId] = useState<string | null>(null);
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberPhone, setNewMemberPhone] = useState('');
   const [newMemberCanLogin, setNewMemberCanLogin] = useState(false);
+
+  const [editingMember, setEditingMember] = useState<RoomMember | null>(null);
+  const [editMemberName, setEditMemberName] = useState('');
+  const [editMemberPhone, setEditMemberPhone] = useState('');
+  const [editMemberCanLogin, setEditMemberCanLogin] = useState(false);
+  const [editMemberActive, setEditMemberActive] = useState(true);
 
   useEffect(() => {
     if (initialOpenAddRoom) {
@@ -53,6 +55,7 @@ export function RoomsPage({
 
   useModalBackHandler(Boolean(addingMemberRoomId), () => setAddingMemberRoomId(null));
   useModalBackHandler(Boolean(editingRoom), () => setEditingRoom(null));
+  useModalBackHandler(Boolean(editingMember), () => setEditingMember(null));
 
   const visibleRooms = isAdmin
     ? rooms
@@ -64,9 +67,15 @@ export function RoomsPage({
     setEditRoomName(room.name);
     setEditPrimaryName(room.primaryCustomerName);
     setEditContactPhone(room.contactPhone);
-    setEditBillingMode(room.billingMode);
-    setEditMealPrefs(room.mealPreferences);
     setEditIsActive(room.isActive);
+  };
+
+  const openEditMemberModal = (member: RoomMember) => {
+    setEditingMember(member);
+    setEditMemberName(member.name);
+    setEditMemberPhone(member.phone ?? '');
+    setEditMemberCanLogin(member.canLogin);
+    setEditMemberActive(member.isActive);
   };
 
   const handleSaveRoomEdit = async (e: React.FormEvent) => {
@@ -77,11 +86,21 @@ export function RoomsPage({
       name: editRoomName.trim() || `Room ${editRoomNumber.trim()}`,
       primaryCustomerName: editPrimaryName.trim(),
       contactPhone: editContactPhone.trim(),
-      billingMode: editBillingMode,
-      mealPreferences: editMealPrefs.trim(),
       isActive: editIsActive,
     });
     setEditingRoom(null);
+  };
+
+  const handleSaveMemberEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMember || !editMemberName.trim()) return;
+    await tiffinRepository.updateRoomMember(editingMember.id, {
+      name: editMemberName,
+      phone: editMemberPhone,
+      canLogin: editMemberCanLogin,
+      isActive: editMemberActive,
+    });
+    setEditingMember(null);
   };
 
   const handleCreateRoom = async (e: React.FormEvent) => {
@@ -98,15 +117,13 @@ export function RoomsPage({
       name: roomName || `Room ${roomNumber}`,
       primaryCustomerName: primaryName,
       contactPhone,
-      billingMode,
-      mealPreferences: mealPrefs,
+      billingMode: 'consumption',
       initialMembers,
     });
     setRoomNumber('');
     setRoomName('');
     setPrimaryName('');
     setContactPhone('');
-    setMealPrefs('');
     setExtraMembersText('');
     setShowAddRoom(false);
   };
@@ -169,7 +186,7 @@ export function RoomsPage({
           onSubmit={handleCreateRoom}
           className="soft-card stagger-card p-4 space-y-3"
         >
-          <div className="grid sm:grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-2 gap-3">
             <input
               required
               placeholder={t.rooms.roomNumber}
@@ -183,16 +200,6 @@ export function RoomsPage({
               onChange={(e) => setRoomName(e.target.value)}
               className="rounded-2xl glass-input px-3 py-2 text-sm"
             />
-            <select
-              value={billingMode}
-              onChange={(e) =>
-                setBillingMode(e.target.value as 'consumption' | 'subscription')
-              }
-              className="rounded-2xl glass-input px-3 py-2 text-sm"
-            >
-              <option value="consumption">{t.rooms.consumption}</option>
-              <option value="subscription">{t.rooms.subscription}</option>
-            </select>
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             <input
@@ -209,20 +216,12 @@ export function RoomsPage({
               className="rounded-2xl glass-input px-3 py-2 text-sm"
             />
           </div>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <input
-              placeholder="Other members (comma separated, e.g. Rahul, Meet)"
-              value={extraMembersText}
-              onChange={(e) => setExtraMembersText(e.target.value)}
-              className="rounded-2xl glass-input px-3 py-2 text-sm"
-            />
-            <input
-              placeholder="Meal preferences (e.g. Jain, less spicy)"
-              value={mealPrefs}
-              onChange={(e) => setMealPrefs(e.target.value)}
-              className="rounded-2xl glass-input px-3 py-2 text-sm"
-            />
-          </div>
+          <input
+            placeholder="Other members (comma separated, e.g. Rahul, Meet)"
+            value={extraMembersText}
+            onChange={(e) => setExtraMembersText(e.target.value)}
+            className="w-full rounded-2xl glass-input px-3 py-2 text-sm"
+          />
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -255,11 +254,6 @@ export function RoomsPage({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-bold text-[#191B18] text-base">{room.name}</h3>
-                    <span className="text-[11px] px-2.5 py-0.5 rounded-full glass-pill text-[#3B5E3C] font-semibold">
-                      {room.billingMode === 'subscription'
-                        ? t.rooms.subscription
-                        : t.rooms.consumption}
-                    </span>
                     {!room.isActive && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-100/80 text-rose-700 font-semibold">
                         Inactive
@@ -291,12 +285,6 @@ export function RoomsPage({
                   )}
                 </div>
               </div>
-
-              {room.mealPreferences && (
-                <p className="text-xs text-[#3B5E3C] glass-subcard px-3 py-1.5 rounded-xl">
-                  Preferences: {room.mealPreferences}
-                </p>
-              )}
 
               <div className="pt-2 border-t border-white/60 space-y-2">
                 <div className="flex items-center justify-between">
@@ -334,20 +322,14 @@ export function RoomsPage({
                           Login
                         </span>
                       )}
-                      {isAdmin && !m.isPrimary && !m.canLogin && (
+                      {!isMember && (
                         <button
-                          onClick={() => tiffinRepository.enableMemberLogin(m.id)}
-                          className="text-[10px] text-[#3B5E3C] font-semibold hover:underline ml-1"
+                          onClick={() => openEditMemberModal(m)}
+                          title={`Edit ${m.name}`}
+                          aria-label={`Edit ${m.name}`}
+                          className="p-0.5 rounded-full text-[#3B5E3C] hover:bg-white/70"
                         >
-                          + Login
-                        </button>
-                      )}
-                      {!isMember && !m.isPrimary && (
-                        <button
-                          onClick={() => tiffinRepository.toggleMemberActive(m.id, !m.isActive)}
-                          className="text-[10px] text-[#5E6E60] hover:text-rose-600 ml-1"
-                        >
-                          {m.isActive ? 'Disable' : 'Enable'}
+                          <Edit3 className="w-3 h-3" />
                         </button>
                       )}
                     </div>
@@ -431,34 +413,6 @@ export function RoomsPage({
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
-                {t.rooms.billingMode}
-              </label>
-              <select
-                value={editBillingMode}
-                onChange={(e) =>
-                  setEditBillingMode(e.target.value as 'consumption' | 'subscription')
-                }
-                className="w-full rounded-2xl glass-input px-3 py-2 text-sm"
-              >
-                <option value="consumption">{t.rooms.consumption}</option>
-                <option value="subscription">{t.rooms.subscription}</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
-                Meal Preferences
-              </label>
-              <input
-                value={editMealPrefs}
-                onChange={(e) => setEditMealPrefs(e.target.value)}
-                placeholder="e.g. Jain, less spicy"
-                className="w-full rounded-2xl glass-input px-3 py-2 text-sm"
-              />
-            </div>
-
             <label className="flex items-center gap-2 text-xs text-[#4E6450]">
               <input
                 type="checkbox"
@@ -479,6 +433,93 @@ export function RoomsPage({
               <button
                 type="submit"
                 className="px-5 py-2 rounded-full glass-btn-sage text-xs font-semibold"
+              >
+                {t.common.save}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Member Modal */}
+      {editingMember && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingMember(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={handleSaveMemberEdit}
+            className="glass-modal rounded-[24px] max-w-sm w-full p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-bold text-[#191B18]">Edit Member</h4>
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#191B18]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+                Member Name
+              </label>
+              <input
+                required
+                value={editMemberName}
+                onChange={(e) => setEditMemberName(e.target.value)}
+                className="w-full rounded-2xl glass-input px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+                {t.rooms.phone}
+              </label>
+              <input
+                value={editMemberPhone}
+                onChange={(e) => setEditMemberPhone(e.target.value)}
+                placeholder="Phone (optional)"
+                className="w-full rounded-2xl glass-input px-3 py-2 text-sm"
+              />
+            </div>
+
+            {!editingMember.isPrimary && (
+              <div className="space-y-2 pt-1">
+                <label className="flex items-center gap-2 text-xs text-[#4E6450]">
+                  <input
+                    type="checkbox"
+                    checked={editMemberCanLogin}
+                    onChange={(e) => setEditMemberCanLogin(e.target.checked)}
+                  />
+                  Allow Member Login (Default PIN: 1234)
+                </label>
+                <label className="flex items-center gap-2 text-xs text-[#4E6450]">
+                  <input
+                    type="checkbox"
+                    checked={editMemberActive}
+                    onChange={(e) => setEditMemberActive(e.target.checked)}
+                  />
+                  Member is Active
+                </label>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="px-4 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#191B18]"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 rounded-full glass-btn-sage text-xs font-semibold"
               >
                 {t.common.save}
               </button>

@@ -2,7 +2,7 @@ export type UserRole = 'admin' | 'customer' | 'member';
 
 export type MealType = 'breakfast' | 'lunch' | 'dinner';
 
-export type BillingUnit = 'thali' | 'serving' | 'bhakri' | 'plate';
+export type BillingUnit = 'bhakri' | 'tiffin';
 
 export type MealEntryMode = 'quick' | 'detailed';
 
@@ -98,6 +98,7 @@ export interface PricingRule extends BaseEntity {
   scope: 'global' | 'room';
   roomId?: string;
   mealType: MealType;
+  billingUnit?: BillingUnit;
   price: number;
   effectiveFrom: string; // YYYY-MM-DD
   effectiveTo?: string; // YYYY-MM-DD

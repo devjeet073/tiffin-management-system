@@ -23,10 +23,8 @@ export const translations = {
       dinner: 'Dinner',
     },
     units: {
-      thali: 'Thali',
-      serving: 'Serving',
       bhakri: 'Bhakri',
-      plate: 'Plate',
+      tiffin: 'Tiffin',
     },
     statuses: {
       draft: 'Draft',
@@ -171,10 +169,8 @@ export const translations = {
       dinner: 'રાત્રિભોજન',
     },
     units: {
-      thali: 'થાળી',
-      serving: 'સર્વિંગ',
       bhakri: 'ભાખરી',
-      plate: 'પ્લેટ',
+      tiffin: 'ટિફિન',
     },
     statuses: {
       draft: 'ડ્રાફ્ટ',
@@ -308,7 +304,7 @@ export function mealLabel(mealType: MealType, lang: LanguageCode): string {
 }
 
 export function unitLabel(unit: BillingUnit, lang: LanguageCode): string {
-  return translations[lang].units[unit];
+  return (translations[lang].units as Record<string, string>)[unit] ?? unit;
 }
 
 export const WEEKDAY_NAMES: Record<LanguageCode, string[]> = {

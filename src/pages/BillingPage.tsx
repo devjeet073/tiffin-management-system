@@ -529,14 +529,10 @@ export function BillingPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs bg-white p-2.5 rounded-xl border border-slate-200">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-white p-2.5 rounded-xl border border-slate-200">
                     <div>
                       <span className="text-slate-500 block">{t.billing.consumptionCharge}</span>
                       <strong>{formatCurrency(bill.consumptionAmount)}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block">{t.billing.subscriptionCharge}</span>
-                      <strong>{formatCurrency(bill.subscriptionAmount)}</strong>
                     </div>
                     <div>
                       <span className="text-slate-500 block">{t.billing.prevOutstanding}</span>
