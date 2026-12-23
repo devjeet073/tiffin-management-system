@@ -33,6 +33,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   adminPhone: '',
   upiId: '',
   billingUnit: 'bhakri',
+  bhakriPrice: 25,
+  tiffinPrice: 85,
   weekStartDay: 1,
   language: 'en',
   activeMealTypes: ['breakfast', 'lunch', 'dinner'],

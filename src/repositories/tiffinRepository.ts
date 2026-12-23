@@ -467,35 +467,18 @@ const rawRepository = {
   },
 
   async resolveMealPrice(
-    roomId: string,
-    mealType: MealType,
-    date: string,
+    _roomId: string,
+    _mealType: MealType,
+    _date: string,
     billingUnit?: BillingUnit
   ): Promise<number> {
     const settings = await db.settings.get('default');
     const unit: BillingUnit =
       billingUnit ?? (settings?.billingUnit === 'tiffin' ? 'tiffin' : 'bhakri');
 
-    const allRules = await db.pricingRules.where('mealType').equals(mealType).toArray();
-    const active = allRules.filter((r) => {
-      if (!r.isActive || r.deletedAt) return false;
-      if ((r.billingUnit ?? 'bhakri') !== unit) return false;
-      if (r.effectiveFrom > date) return false;
-      if (r.effectiveTo && date > r.effectiveTo) return false;
-      return true;
-    });
-
-    const roomRules = active
-      .filter((r) => r.scope === 'room' && r.roomId === roomId)
-      .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
-    if (roomRules.length > 0) return roomRules[0].price;
-
-    const globalRules = active
-      .filter((r) => r.scope === 'global')
-      .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
-    if (globalRules.length > 0) return globalRules[0].price;
-
-    return unit === 'tiffin' ? 85 : 25;
+    return unit === 'tiffin'
+      ? (settings?.tiffinPrice ?? 85)
+      : (settings?.bhakriPrice ?? 25);
   },
 
   async isMealCoveredBySubscription(roomId: string, mealType: MealType, date: string): Promise<boolean> {
@@ -675,6 +658,115 @@ const rawRepository = {
     }
 
     return entry;
+  },
+
+  async updateMealEntry(
+    entryId: string,
+    input: {
+      roomId: string;
+      mealType: MealType;
+      mealDate: string;
+      entryMode: MealEntryMode;
+      totalQuantity: number;
+      memberAllocations: MemberAllocation[];
+      billingUnit?: BillingUnit;
+      notes?: string;
+    },
+    actor: UserAccount
+  ): Promise<MealEntry> {
+    if (actor.role !== 'admin') {
+      throw new Error('Only Admin can edit meal entries directly.');
+    }
+    const existing = await db.mealEntries.get(entryId);
+    if (!existing) throw new Error('Meal entry not found.');
+
+    if (existing.billId) {
+      const linkedBill = await db.bills.get(existing.billId);
+      if (linkedBill && linkedBill.status !== 'cancelled') {
+        throw new Error(
+          'Billed meal entries cannot be edited directly. Use Request Correction instead.'
+        );
+      }
+    }
+
+    if (input.mealDate > todayIso()) {
+      throw new Error('Future meal dates are not allowed.');
+    }
+
+    const settings = await db.settings.get('default');
+    const billingUnit: BillingUnit =
+      input.billingUnit ?? (settings?.billingUnit === 'tiffin' ? 'tiffin' : 'bhakri');
+    const priceSnapshot = await this.resolveMealPrice(
+      input.roomId,
+      input.mealType,
+      input.mealDate,
+      billingUnit
+    );
+    const coveredBySubscription = await this.isMealCoveredBySubscription(
+      input.roomId,
+      input.mealType,
+      input.mealDate
+    );
+
+    const cleanAllocations =
+      input.entryMode === 'detailed'
+        ? input.memberAllocations.filter((a) => a.quantity > 0)
+        : [];
+    const totalQuantity =
+      input.entryMode === 'detailed'
+        ? cleanAllocations.reduce((sum, a) => sum + a.quantity, 0)
+        : input.totalQuantity;
+
+    if (totalQuantity <= 0) {
+      throw new Error('Total meal quantity must be greater than zero.');
+    }
+
+    const totalAmount = coveredBySubscription ? 0 : totalQuantity * priceSnapshot;
+    const cleanNotes = input.notes?.trim() ?? '';
+
+    const changes: string[] = [];
+    if (existing.roomId !== input.roomId) changes.push('room updated');
+    if (existing.mealType !== input.mealType) {
+      changes.push(`${existing.mealType} -> ${input.mealType}`);
+    }
+    if (existing.mealDate !== input.mealDate) {
+      changes.push(`${existing.mealDate} -> ${input.mealDate}`);
+    }
+    if (
+      existing.totalQuantity !== totalQuantity ||
+      existing.billingUnit !== billingUnit
+    ) {
+      changes.push(
+        `${existing.totalQuantity} ${existing.billingUnit} -> ${totalQuantity} ${billingUnit}`
+      );
+    }
+    if (existing.notes !== cleanNotes && cleanNotes) {
+      changes.push(`notes: "${cleanNotes}"`);
+    }
+
+    const updated: MealEntry = {
+      ...existing,
+      roomId: input.roomId,
+      mealType: input.mealType,
+      mealDate: input.mealDate,
+      entryMode: input.entryMode,
+      totalQuantity,
+      memberAllocations: cleanAllocations,
+      billingUnit,
+      notes: cleanNotes,
+      priceSnapshot,
+      totalAmount,
+      coveredBySubscription,
+      auditTrail: [
+        ...existing.auditTrail,
+        buildAudit('meal_edited', actor, changes.join(', ') || 'Updated meal details'),
+      ],
+      updatedAt: nowIso(),
+      syncStatus: 'local',
+    };
+
+    await db.mealEntries.put(updated);
+    return updated;
   },
 
   async reviewMealEntry(

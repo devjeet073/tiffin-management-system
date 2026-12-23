@@ -30,6 +30,24 @@ import {
   todayIso,
 } from '../utils/dateUtils';
 
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+  created_and_approved: 'Created & Approved',
+  submitted_for_approval: 'Submitted for Approval',
+  meal_edited: 'Edited',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  cancellation_requested: 'Cancellation Requested',
+  cancellation_approved: 'Cancellation Approved',
+  cancellation_rejected: 'Cancellation Rejected',
+  correction_requested: 'Correction Requested',
+  correction_approved: 'Correction Approved',
+  correction_rejected: 'Correction Rejected',
+};
+
+function formatAuditAction(action: string): string {
+  return AUDIT_ACTION_LABELS[action] ?? action.replace(/_/g, ' ');
+}
+
 export function MealsPage({
   initialComposerMealType,
   onClearInitialComposer,
@@ -63,6 +81,10 @@ export function MealsPage({
 
   const activeRooms = rooms.filter((r) => r.isActive);
   const [composerOpen, setComposerOpen] = useState(Boolean(initialComposerMealType));
+  const [editingEntry, setEditingEntry] = useState<MealEntry | null>(null);
+  const composerRooms = editingEntry
+    ? rooms.filter((r) => r.isActive || r.id === editingEntry.roomId)
+    : activeRooms;
   const [selectedRoomId, setSelectedRoomId] = useState<string>('');
   const [mealType, setMealType] = useState<MealType>(
     () => initialComposerMealType ?? getDefaultMealTypeForTime(settings.activeMealTypes)
@@ -72,8 +94,8 @@ export function MealsPage({
   const [entryBillingUnit, setEntryBillingUnit] = useState<BillingUnit>(
     settings.billingUnit === 'tiffin' ? 'tiffin' : 'bhakri'
   );
-  const [quickTotal, setQuickTotal] = useState<number>(4);
-  const [allocMap, setAllocMap] = useState<Record<string, number>>({});
+  const [quickTotalInput, setQuickTotalInput] = useState<string>('4');
+  const [allocMap, setAllocMap] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
   const [unitPrice, setUnitPrice] = useState<number>(25);
   const [subCovered, setSubCovered] = useState<boolean>(false);
@@ -90,8 +112,8 @@ export function MealsPage({
   const [cancelReason, setCancelReason] = useState('');
   const [correctTarget, setCorrectTarget] = useState<MealEntry | null>(null);
   const [correctReason, setCorrectReason] = useState('');
-  const [correctQuickQty, setCorrectQuickQty] = useState<number>(1);
-  const [correctAllocMap, setCorrectAllocMap] = useState<Record<string, number>>({});
+  const [correctQuickQtyInput, setCorrectQuickQtyInput] = useState<string>('1');
+  const [correctAllocMap, setCorrectAllocMap] = useState<Record<string, string>>({});
 
   const effectiveRoomId = isAdmin
     ? selectedRoomId || activeRooms[0]?.id || ''
@@ -108,12 +130,14 @@ export function MealsPage({
       .then(setSubCovered);
   }, [effectiveRoomId, mealType, mealDate, entryBillingUnit]);
 
+  const quickTotal = Math.max(0, Number(quickTotalInput) || 0);
   const detailedTotal = roomMembers.reduce((sum, m) => sum + (Number(allocMap[m.id]) || 0), 0);
   const computedTotal = entryMode === 'detailed' ? detailedTotal : quickTotal;
   const estimatedAmount = subCovered ? 0 : computedTotal * unitPrice;
 
   const closeComposer = () => {
     setComposerOpen(false);
+    setEditingEntry(null);
     onClearInitialComposer?.();
   };
 
@@ -126,9 +150,36 @@ export function MealsPage({
       onRedirectToAddRoom?.();
       return;
     }
+    setEditingEntry(null);
+    setSelectedRoomId(activeRooms[0]?.id ?? '');
     setMealType(getDefaultMealTypeForTime(settings.activeMealTypes));
+    setMealDate(todayIso());
     setEntryMode('quick');
     setEntryBillingUnit(settings.billingUnit === 'tiffin' ? 'tiffin' : 'bhakri');
+    setQuickTotalInput('1');
+    setAllocMap({});
+    setNotes('');
+    setErrorMsg('');
+    setComposerOpen(true);
+  };
+
+  const openEditMealModal = (entry: MealEntry) => {
+    setEditingEntry(entry);
+    setSelectedRoomId(entry.roomId);
+    setMealType(entry.mealType);
+    setMealDate(entry.mealDate);
+    setEntryMode(entry.entryMode);
+    setEntryBillingUnit(entry.billingUnit === 'tiffin' ? 'tiffin' : 'bhakri');
+    setQuickTotalInput(String(entry.totalQuantity));
+    const rMembers = members.filter((m) => m.roomId === entry.roomId && m.isActive);
+    const map: Record<string, string> = {};
+    for (const m of rMembers) {
+      const found = entry.memberAllocations.find((a) => a.memberId === m.id);
+      map[m.id] = found && found.quantity > 0 ? String(found.quantity) : '';
+    }
+    setAllocMap(map);
+    setNotes(entry.notes ?? '');
+    setErrorMsg('');
     setComposerOpen(true);
   };
 
@@ -148,22 +199,26 @@ export function MealsPage({
             .filter((a) => a.quantity > 0)
         : [];
 
+    const payload = {
+      roomId: effectiveRoomId,
+      mealType,
+      mealDate,
+      entryMode,
+      totalQuantity: entryMode === 'quick' ? quickTotal : detailedTotal,
+      memberAllocations: allocations,
+      billingUnit: entryBillingUnit,
+      notes,
+    };
+
     try {
-      await tiffinRepository.createMealEntry(
-        {
-          roomId: effectiveRoomId,
-          mealType,
-          mealDate,
-          entryMode,
-          totalQuantity: entryMode === 'quick' ? Number(quickTotal) : detailedTotal,
-          memberAllocations: allocations,
-          billingUnit: entryBillingUnit,
-          notes,
-        },
-        currentUser
-      );
+      if (editingEntry) {
+        await tiffinRepository.updateMealEntry(editingEntry.id, payload, currentUser);
+      } else {
+        await tiffinRepository.createMealEntry(payload, currentUser);
+      }
       setNotes('');
       setAllocMap({});
+      setQuickTotalInput('1');
       closeComposer();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to save meal entry');
@@ -173,12 +228,12 @@ export function MealsPage({
   const openCorrectModal = (entry: MealEntry) => {
     setCorrectTarget(entry);
     setCorrectReason('');
-    setCorrectQuickQty(entry.totalQuantity);
+    setCorrectQuickQtyInput(String(entry.totalQuantity));
     const rMembers = members.filter((m) => m.roomId === entry.roomId && m.isActive);
-    const map: Record<string, number> = {};
+    const map: Record<string, string> = {};
     for (const m of rMembers) {
       const found = entry.memberAllocations.find((a) => a.memberId === m.id);
-      map[m.id] = found?.quantity ?? 0;
+      map[m.id] = found && found.quantity > 0 ? String(found.quantity) : '';
     }
     setCorrectAllocMap(map);
   };
@@ -190,6 +245,8 @@ export function MealsPage({
     setCancelTarget(null);
     setCancelReason('');
   };
+
+  const correctQuickQtyNum = Math.max(0, Number(correctQuickQtyInput) || 0);
 
   const isCorrectionQtyChanged = (() => {
     if (!correctTarget) return false;
@@ -203,7 +260,7 @@ export function MealsPage({
         return (Number(correctAllocMap[m.id]) || 0) !== orig;
       });
     }
-    return correctQuickQty !== correctTarget.totalQuantity;
+    return correctQuickQtyNum > 0 && correctQuickQtyNum !== correctTarget.totalQuantity;
   })();
 
   const submitCorrection = async (e: React.FormEvent) => {
@@ -227,7 +284,7 @@ export function MealsPage({
         reason: correctReason.trim() || 'Quantity updated',
         requestedTotalQuantity: hasMemberAllocs
           ? requestedAllocations.reduce((s, a) => s + a.quantity, 0)
-          : correctQuickQty,
+          : correctQuickQtyNum,
         requestedMemberAllocations: requestedAllocations,
       },
       currentUser
@@ -277,8 +334,8 @@ export function MealsPage({
       {/* Scheduled Occurrences to Confirm Today */}
       {!isMember && pendingSchedules.length > 0 && (
         <section className="soft-card stagger-card p-4 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#191B18]">
-            <CalendarClock className="w-4 h-4 text-[#3B5E3C]" />
+          <div className="flex items-center gap-2 text-sm font-bold text-[#0F1B2D]">
+            <CalendarClock className="w-4 h-4 text-[#1E5BB8]" />
             <span>{t.dashboard.expectedSchedules}</span>
           </div>
           <div className="grid sm:grid-cols-2 gap-2.5">
@@ -290,10 +347,10 @@ export function MealsPage({
                   className="flex items-center justify-between gap-3 p-3 rounded-2xl glass-subcard"
                 >
                   <div>
-                    <p className="text-sm font-semibold text-[#191B18]">
+                    <p className="text-sm font-semibold text-[#0F1B2D]">
                       {room?.name} • {mealLabel(sch.mealType, lang)}
                     </p>
-                    <p className="text-xs text-[#5E6E60]">
+                    <p className="text-xs text-[#4B607D]">
                       Expected: {sch.defaultQuantity} {unitLabel(settings.billingUnit, lang)}
                     </p>
                   </div>
@@ -313,7 +370,7 @@ export function MealsPage({
       {/* Admin Pending Cancellation / Correction Requests */}
       {isAdmin && pendingRequests.length > 0 && (
         <section className="soft-card stagger-card p-4 space-y-2.5">
-          <h3 className="font-bold text-sm text-[#191B18]">
+          <h3 className="font-bold text-sm text-[#0F1B2D]">
             Pending Cancellation &amp; Correction Requests ({pendingRequests.length})
           </h3>
           <div className="grid sm:grid-cols-2 gap-2.5">
@@ -324,13 +381,13 @@ export function MealsPage({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-sm font-bold text-[#191B18]">
+                    <p className="text-sm font-bold text-[#0F1B2D]">
                       {roomMap.get(req.roomId)?.name} •{' '}
                       {req.type === 'cancellation'
                         ? 'Cancellation Request'
                         : 'Correction Request'}
                     </p>
-                    <p className="text-xs text-[#5E6E60]">
+                    <p className="text-xs text-[#4B607D]">
                       {req.type === 'correction'
                         ? `Qty: ${req.originalTotalQuantity} → ${req.requestedTotalQuantity} • `
                         : `Original Qty: ${req.originalTotalQuantity} • `}
@@ -380,7 +437,7 @@ export function MealsPage({
               className={`px-4 py-1.5 rounded-full text-xs font-semibold shrink-0 transition duration-300 ${
                 active
                   ? 'glass-btn-sage'
-                  : 'glass-pill text-[#4D5C4F] hover:bg-white/80'
+                  : 'glass-pill text-[#3E5573] hover:bg-white/80'
               }`}
             >
               {item === 'all' ? 'All' : mealLabel(item, lang)}
@@ -395,7 +452,7 @@ export function MealsPage({
           <select
             value={filterRoomId}
             onChange={(e) => setFilterRoomId(e.target.value)}
-            className="rounded-full glass-input px-3 py-2 text-xs font-medium text-[#191B18]"
+            className="rounded-full glass-input px-3 py-2 text-xs font-medium text-[#0F1B2D]"
           >
             <option value="all">All Rooms</option>
             {rooms.map((r) => (
@@ -408,7 +465,7 @@ export function MealsPage({
         <select
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
-          className="rounded-full glass-input px-3 py-2 text-xs font-medium text-[#191B18]"
+          className="rounded-full glass-input px-3 py-2 text-xs font-medium text-[#0F1B2D]"
         >
           <option value="all">All Status</option>
           <option value="pending">Pending</option>
@@ -421,7 +478,7 @@ export function MealsPage({
 
       {/* Header Row with + Log Meal Pill */}
       <div className="flex items-center justify-between pt-1">
-        <h2 className="text-base font-bold text-[#191B18]">
+        <h2 className="text-base font-bold text-[#0F1B2D]">
           All Meal Entries ({visibleEntries.length})
         </h2>
         {isAdmin && (
@@ -438,7 +495,7 @@ export function MealsPage({
       {/* Meal Cards List */}
       <div className="space-y-3">
         {visibleEntries.length === 0 ? (
-          <div className="soft-card p-8 text-center text-sm text-[#5E6E60]">{t.common.noData}</div>
+          <div className="soft-card p-8 text-center text-sm text-[#4B607D]">{t.common.noData}</div>
         ) : (
           visibleEntries.map((entry) => {
             const room = roomMap.get(entry.roomId);
@@ -451,10 +508,10 @@ export function MealsPage({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#191B18] text-white text-[11px] font-semibold">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#0F1B2D] text-white text-[11px] font-semibold">
                         {mealLabel(entry.mealType, lang)}
                       </span>
-                      <span className="font-bold text-sm text-[#191B18]">{room?.name}</span>
+                      <span className="font-bold text-sm text-[#0F1B2D]">{room?.name}</span>
                       <StatusBadge status={entry.status} />
                       {entry.billId && (
                         <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">
@@ -462,13 +519,13 @@ export function MealsPage({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-[#5E6E60]">
+                    <p className="text-xs text-[#4B607D]">
                       {formatDisplayDate(entry.mealDate, lang)} •{' '}
                       {isMember
                         ? `My Qty: ${memberAlloc?.quantity ?? 0}`
                         : `${entry.totalQuantity}`}{' '}
                       {unitLabel(entry.billingUnit, lang)} • Rate {formatCurrency(entry.priceSnapshot)}{' '}
-                      • <strong className="text-[#191B18]">{formatCurrency(entry.totalAmount)}</strong>
+                      • <strong className="text-[#0F1B2D]">{formatCurrency(entry.totalAmount)}</strong>
                     </p>
                   </div>
 
@@ -479,7 +536,7 @@ export function MealsPage({
                           onClick={() =>
                             tiffinRepository.reviewMealEntry(entry.id, 'approved', currentUser)
                           }
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#3B5E3C] text-white text-xs font-semibold hover:bg-[#2E4F32]"
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#1E5BB8] text-white text-xs font-semibold hover:bg-[#16468F]"
                         >
                           <Check className="w-3.5 h-3.5" /> {t.common.approve}
                         </button>
@@ -494,21 +551,42 @@ export function MealsPage({
                       </>
                     )}
 
+                    {isAdmin &&
+                      !entry.billId &&
+                      (entry.status === 'pending' ||
+                        entry.status === 'approved' ||
+                        entry.status === 'rejected') && (
+                        <button
+                          onClick={() => openEditMealModal(entry)}
+                          title={t.mealForm.editMeal}
+                          aria-label={t.mealForm.editMeal}
+                          className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#1E5BB8]"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                      )}
+
+                    {((!isMember && !isAdmin && entry.status === 'approved') ||
+                      (isAdmin && entry.billId && entry.status === 'approved')) && (
+                      <button
+                        onClick={() => openCorrectModal(entry)}
+                        title={t.mealForm.requestCorrect}
+                        aria-label={t.mealForm.requestCorrect}
+                        className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#1E5BB8]"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                    )}
+
                     {!isMember && entry.status === 'approved' && (
-                      <>
-                        <button
-                          onClick={() => openCorrectModal(entry)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F8F4] text-[#3B5E3C] border border-[#DCE6DD] text-xs font-semibold hover:bg-[#E7F0E8]"
-                        >
-                          <Edit3 className="w-3 h-3" /> {t.mealForm.requestCorrect}
-                        </button>
-                        <button
-                          onClick={() => setCancelTarget(entry)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-xs font-semibold hover:bg-orange-100"
-                        >
-                          <Trash2 className="w-3 h-3" /> {t.mealForm.requestCancel}
-                        </button>
-                      </>
+                      <button
+                        onClick={() => setCancelTarget(entry)}
+                        title={t.mealForm.requestCancel}
+                        aria-label={t.mealForm.requestCancel}
+                        className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-rose-600"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     )}
 
                     <button
@@ -517,7 +595,7 @@ export function MealsPage({
                       }
                       title="Audit history"
                       aria-label="Audit history"
-                      className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#3B5E3C]"
+                      className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#1E5BB8]"
                     >
                       <History className="w-4 h-4" />
                     </button>
@@ -529,7 +607,7 @@ export function MealsPage({
                     {entry.memberAllocations.map((a) => (
                       <span
                         key={a.memberId}
-                        className="text-xs px-2.5 py-0.5 rounded-full bg-[#F4F8F4] border border-[#E2EBE3] text-[#191B18]"
+                        className="text-xs px-2.5 py-0.5 rounded-full bg-[#F0F6FF] border border-[#DCE9FA] text-[#0F1B2D]"
                       >
                         {a.memberName}: <strong>{a.quantity}</strong>
                       </span>
@@ -538,16 +616,16 @@ export function MealsPage({
                 )}
 
                 {entry.notes && (
-                  <p className="text-xs text-[#5E6E60] border-l-2 border-[#D4E0D5] pl-2.5">
+                  <p className="text-xs text-[#4B607D] border-l-2 border-[#C7DAF5] pl-2.5">
                     {entry.notes}
                   </p>
                 )}
 
                 {expandedAuditId === entry.id && (
-                  <div className="pt-2 border-t border-[#EEF4EF] space-y-1">
+                  <div className="pt-2 border-t border-[#EAF2FF] space-y-1">
                     {entry.auditTrail.map((a) => (
-                      <p key={a.id} className="text-[11px] text-[#5E6E60]">
-                        • <strong>{a.action}</strong> by {a.actorName} ({a.actorRole}) •{' '}
+                      <p key={a.id} className="text-[11px] text-[#4B607D]">
+                        • <strong>{formatAuditAction(a.action)}</strong> by {a.actorName} ({a.actorRole}) •{' '}
                         {new Date(a.timestamp).toLocaleString()}
                         {a.notes ? ` — "${a.notes}"` : ''}
                       </p>
@@ -560,31 +638,33 @@ export function MealsPage({
         )}
       </div>
 
-      {/* Add Meal Modal / Sheet */}
+      {/* Add / Edit Meal Modal / Sheet */}
       {composerOpen && isAdmin && (
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget) closeComposer();
           }}
-          className="fixed inset-0 z-50 bg-[#191B18]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-[#0F1B2D]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <form
             onSubmit={handleSubmit}
             className="glass-modal w-full sm:max-w-lg rounded-t-[28px] sm:rounded-[28px] p-5 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#191B18]">{t.mealForm.title}</h3>
+              <h3 className="text-base font-bold text-[#0F1B2D]">
+                {editingEntry ? t.mealForm.editTitle : t.mealForm.title}
+              </h3>
               <button
                 type="button"
                 onClick={closeComposer}
-                className="w-8 h-8 rounded-full bg-[#EEF4EF] flex items-center justify-center text-[#191B18]"
+                className="w-8 h-8 rounded-full bg-[#EAF2FF] flex items-center justify-center text-[#0F1B2D]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {activeRooms.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-[#F4F8F4] border border-[#DCE6DD] text-xs text-[#4E6450] space-y-3">
+            {composerRooms.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-[#F0F6FF] border border-[#D5E3F8] text-xs text-[#3B5170] space-y-3">
                 <p>
                   No active rooms yet. Please add a room first in the <strong>Rooms</strong> tab before logging meals.
                 </p>
@@ -595,7 +675,7 @@ export function MealsPage({
                       closeComposer();
                       setTimeout(() => onRedirectToAddRoom(), 50);
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#3B5E3C] text-white text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1E5BB8] text-white text-xs font-semibold"
                   >
                     <Plus className="w-3.5 h-3.5" /> {t.rooms.addRoom}
                   </button>
@@ -603,12 +683,12 @@ export function MealsPage({
               </div>
             ) : (
               <>
-            <div className="inline-flex w-full rounded-full bg-[#EEF4EF] p-1 text-xs font-semibold">
+            <div className="inline-flex w-full rounded-full bg-[#EAF2FF] p-1 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setEntryMode('quick')}
                 className={`flex-1 py-1.5 rounded-full transition ${
-                  entryMode === 'quick' ? 'bg-[#191B18] text-white' : 'text-[#526054]'
+                  entryMode === 'quick' ? 'bg-[#0F1B2D] text-white' : 'text-[#3E5573]'
                 }`}
               >
                 {t.mealForm.quickMode}
@@ -617,7 +697,7 @@ export function MealsPage({
                 type="button"
                 onClick={() => setEntryMode('detailed')}
                 className={`flex-1 py-1.5 rounded-full transition ${
-                  entryMode === 'detailed' ? 'bg-[#191B18] text-white' : 'text-[#526054]'
+                  entryMode === 'detailed' ? 'bg-[#0F1B2D] text-white' : 'text-[#3E5573]'
                 }`}
               >
                 {t.mealForm.detailedMode}
@@ -627,7 +707,7 @@ export function MealsPage({
             <div className="grid sm:grid-cols-2 gap-3">
               {isAdmin && (
                 <div>
-                  <label className="block text-xs font-semibold text-[#5E6E60] mb-1">
+                  <label className="block text-xs font-semibold text-[#4B607D] mb-1">
                     {t.common.room}
                   </label>
                   <select
@@ -636,9 +716,9 @@ export function MealsPage({
                       setSelectedRoomId(e.target.value);
                       setAllocMap({});
                     }}
-                    className="w-full rounded-2xl border border-[#DCE6DD] px-3 py-2 text-sm bg-white"
+                    className="w-full rounded-2xl border border-[#D5E3F8] px-3 py-2 text-sm bg-white"
                   >
-                    {activeRooms.map((r) => (
+                    {composerRooms.map((r) => (
                       <option key={r.id} value={r.id}>
                         {r.name} ({r.primaryCustomerName})
                       </option>
@@ -648,7 +728,7 @@ export function MealsPage({
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-[#5E6E60] mb-1">
+                <label className="block text-xs font-semibold text-[#4B607D] mb-1">
                   {t.common.date}
                 </label>
                 <input
@@ -666,7 +746,7 @@ export function MealsPage({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#5E6E60] mb-1.5">Meal Type</label>
+              <label className="block text-xs font-semibold text-[#4B607D] mb-1.5">Meal Type</label>
               <div className="grid grid-cols-3 gap-2">
                 {settings.activeMealTypes.map((m) => (
                   <button
@@ -675,8 +755,8 @@ export function MealsPage({
                     onClick={() => setMealType(m)}
                     className={`py-2 rounded-full text-xs font-semibold border transition ${
                       mealType === m
-                        ? 'bg-[#3B5E3C] text-white border-[#3B5E3C]'
-                        : 'bg-white text-[#526054] border-[#DCE6DD]'
+                        ? 'bg-[#1E5BB8] text-white border-[#1E5BB8]'
+                        : 'bg-white text-[#3E5573] border-[#D5E3F8]'
                     }`}
                   >
                     {mealLabel(m, lang)}
@@ -686,7 +766,7 @@ export function MealsPage({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#5E6E60] mb-1.5">
+              <label className="block text-xs font-semibold text-[#4B607D] mb-1.5">
                 {t.setup.billingUnit}
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -698,7 +778,7 @@ export function MealsPage({
                     className={`py-2 rounded-full text-xs font-semibold transition ${
                       entryBillingUnit === u
                         ? 'glass-btn-sage'
-                        : 'glass-pill text-[#4D5C4F]'
+                        : 'glass-pill text-[#3E5573]'
                     }`}
                   >
                     {unitLabel(u, lang)}
@@ -708,54 +788,63 @@ export function MealsPage({
             </div>
 
             {entryMode === 'quick' ? (
-              <div className="p-3.5 rounded-2xl bg-[#F4F8F4] border border-[#DCE6DD] space-y-2">
+              <div className="p-3.5 rounded-2xl bg-[#F0F6FF] border border-[#D5E3F8] space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-[#191B18]">
+                  <span className="text-sm font-semibold text-[#0F1B2D]">
                     {t.mealForm.roomTotal} ({unitLabel(entryBillingUnit, lang)})
                   </span>
                   <input
-                    type="number"
-                    min={1}
-                    value={quickTotal}
-                    onChange={(e) => setQuickTotal(Math.max(1, Number(e.target.value)))}
-                    className="w-24 rounded-xl border border-[#DCE6DD] px-3 py-1.5 text-sm font-bold text-center bg-white"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    placeholder="1"
+                    value={quickTotalInput}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) =>
+                      setQuickTotalInput(e.target.value.replace(/[^0-9]/g, ''))
+                    }
+                    className="w-24 rounded-xl glass-input px-3 py-1.5 text-sm font-bold text-center"
                   />
                 </div>
-                <p className="text-xs text-[#5E6E60]">{t.mealForm.quickHint}</p>
+                <p className="text-xs text-[#4B607D]">{t.mealForm.quickHint}</p>
               </div>
             ) : (
-              <div className="p-3.5 rounded-2xl bg-[#F4F8F4] border border-[#DCE6DD] space-y-2">
+              <div className="p-3.5 rounded-2xl bg-[#F0F6FF] border border-[#D5E3F8] space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#191B18]">
+                  <span className="text-xs font-bold text-[#0F1B2D]">
                     {t.mealForm.memberAllocations}
                   </span>
-                  <span className="text-[11px] text-[#5E6E60]">{t.mealForm.autoTotalHint}</span>
+                  <span className="text-[11px] text-[#4B607D]">{t.mealForm.autoTotalHint}</span>
                 </div>
                 <div className="space-y-2 max-h-48 overflow-y-auto">
                   {roomMembers.map((member) => (
                     <div
                       key={member.id}
-                      className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-[#E2EBE3]"
+                      className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-[#DCE9FA]"
                     >
-                      <span className="text-sm font-medium text-[#191B18]">
+                      <span className="text-sm font-medium text-[#0F1B2D]">
                         {member.name}
                         {member.isPrimary && (
-                          <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full bg-[#EEF4EF] text-[#3B5E3C] font-semibold">
+                          <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full bg-[#EAF2FF] text-[#1E5BB8] font-semibold">
                             Primary
                           </span>
                         )}
                       </span>
                       <input
-                        type="number"
-                        min={0}
-                        value={allocMap[member.id] ?? 0}
-                        onChange={(e) =>
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        placeholder="0"
+                        value={allocMap[member.id] ?? ''}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/[^0-9]/g, '');
                           setAllocMap((prev) => ({
                             ...prev,
-                            [member.id]: Math.max(0, Number(e.target.value)),
-                          }))
-                        }
-                        className="w-20 rounded-xl border border-[#DCE6DD] px-2 py-1 text-sm font-bold text-center"
+                            [member.id]: val,
+                          }));
+                        }}
+                        className="w-20 rounded-xl glass-input px-2 py-1 text-sm font-bold text-center"
                       />
                     </div>
                   ))}
@@ -768,15 +857,15 @@ export function MealsPage({
               placeholder={`${t.common.notes} (optional)`}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full rounded-2xl border border-[#DCE6DD] px-3.5 py-2 text-sm"
+              className="w-full rounded-2xl border border-[#D5E3F8] px-3.5 py-2 text-sm"
             />
 
-            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[#EEF4EF] text-xs">
-              <span className="text-[#4E6450]">
+            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[#EAF2FF] text-xs">
+              <span className="text-[#3B5170]">
                 {t.mealForm.unitPrice}: <strong>{formatCurrency(unitPrice)}</strong>
                 {subCovered && ` (${t.mealForm.subCovered})`}
               </span>
-              <span className="font-extrabold text-sm text-[#3B5E3C]">
+              <span className="font-extrabold text-sm text-[#1E5BB8]">
                 {computedTotal} {unitLabel(entryBillingUnit, lang)} •{' '}
                 {formatCurrency(estimatedAmount)}
               </span>
@@ -788,7 +877,11 @@ export function MealsPage({
               type="submit"
               className="w-full py-3 rounded-full glass-btn-dark font-semibold text-sm"
             >
-              {isAdmin ? 'Save & Auto-Approve' : 'Submit for Aunty Approval'}
+              {editingEntry
+                ? t.common.save
+                : isAdmin
+                  ? 'Save & Auto-Approve'
+                  : 'Submit for Aunty Approval'}
             </button>
               </>
             )}
@@ -808,8 +901,8 @@ export function MealsPage({
             onSubmit={submitCancellation}
             className="glass-modal rounded-[24px] max-w-md w-full p-5 space-y-4"
           >
-            <h4 className="font-bold text-[#191B18]">{t.mealForm.requestCancel}</h4>
-            <p className="text-xs text-[#5E6E60]">
+            <h4 className="font-bold text-[#0F1B2D]">{t.mealForm.requestCancel}</h4>
+            <p className="text-xs text-[#4B607D]">
               {roomMap.get(cancelTarget.roomId)?.name} • {mealLabel(cancelTarget.mealType, lang)} (
               {formatDisplayDate(cancelTarget.mealDate, lang)}). Original record is preserved for audit.
             </p>
@@ -819,19 +912,19 @@ export function MealsPage({
               placeholder="Reason (e.g., Travelling out of town)"
               value={cancelReason}
               onChange={(e) => setCancelReason(e.target.value)}
-              className="w-full rounded-2xl border border-[#DCE6DD] p-3 text-sm"
+              className="w-full rounded-2xl border border-[#D5E3F8] p-3 text-sm"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setCancelTarget(null)}
-                className="px-4 py-2 rounded-full border border-[#DCE6DD] text-xs font-semibold"
+                className="px-4 py-2 rounded-full border border-[#D5E3F8] text-xs font-semibold"
               >
                 {t.common.cancel}
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-full bg-[#191B18] text-white text-xs font-semibold"
+                className="px-4 py-2 rounded-full bg-[#0F1B2D] text-white text-xs font-semibold"
               >
                 {t.common.submit}
               </button>
@@ -852,8 +945,8 @@ export function MealsPage({
             onSubmit={submitCorrection}
             className="glass-modal rounded-[24px] max-w-md w-full p-5 space-y-4"
           >
-            <h4 className="font-bold text-[#191B18]">{t.mealForm.requestCorrect}</h4>
-            <p className="text-xs text-[#5E6E60]">
+            <h4 className="font-bold text-[#0F1B2D]">{t.mealForm.requestCorrect}</h4>
+            <p className="text-xs text-[#4B607D]">
               Original Qty: <strong>{correctTarget.totalQuantity}</strong>.{' '}
               {correctTarget.billId
                 ? 'Note: Entry is on a bill; approved corrections create a traceable adjustment.'
@@ -867,27 +960,36 @@ export function MealsPage({
                     <div key={m.id} className="flex items-center justify-between text-sm">
                       <span>{m.name}</span>
                       <input
-                        type="number"
-                        min={0}
-                        value={correctAllocMap[m.id] ?? 0}
-                        onChange={(e) =>
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        placeholder="0"
+                        value={correctAllocMap[m.id] ?? ''}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/[^0-9]/g, '');
                           setCorrectAllocMap((prev) => ({
                             ...prev,
-                            [m.id]: Math.max(0, Number(e.target.value)),
-                          }))
-                        }
-                        className="w-20 rounded-xl border border-[#DCE6DD] px-2 py-1 text-center"
+                            [m.id]: val,
+                          }));
+                        }}
+                        className="w-20 rounded-xl glass-input px-2 py-1 text-center"
                       />
                     </div>
                   ))}
               </div>
             ) : (
               <input
-                type="number"
-                min={1}
-                value={correctQuickQty}
-                onChange={(e) => setCorrectQuickQty(Math.max(1, Number(e.target.value)))}
-                className="w-full rounded-2xl border border-[#DCE6DD] px-3 py-2 text-sm"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                placeholder="1"
+                value={correctQuickQtyInput}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) =>
+                  setCorrectQuickQtyInput(e.target.value.replace(/[^0-9]/g, ''))
+                }
+                className="w-full rounded-2xl glass-input px-3 py-2 text-sm"
               />
             )}
             <textarea
@@ -898,7 +1000,7 @@ export function MealsPage({
               className="w-full rounded-2xl glass-input p-3 text-sm"
             />
             {!isCorrectionQtyChanged && (
-              <p className="text-[11px] text-[#5E6E60]">
+              <p className="text-[11px] text-[#4B607D]">
                 Change quantity above to submit a correction request.
               </p>
             )}
@@ -906,7 +1008,7 @@ export function MealsPage({
               <button
                 type="button"
                 onClick={() => setCorrectTarget(null)}
-                className="px-4 py-2 rounded-full glass-btn-light text-xs font-semibold text-[#191B18]"
+                className="px-4 py-2 rounded-full glass-btn-light text-xs font-semibold text-[#0F1B2D]"
               >
                 {t.common.cancel}
               </button>

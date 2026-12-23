@@ -15,8 +15,8 @@ export default defineConfig({
         short_name: 'Tiffin Ledger',
         description:
           'Mobile-first offline-capable PWA for room-wise & member-wise tiffin meal tracking, approvals, billing, and payments.',
-        theme_color: '#3b5e3c',
-        background_color: '#eef4ef',
+        theme_color: '#1e5bb8',
+        background_color: '#eaf2ff',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',

@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS app_settings (
   admin_phone TEXT NOT NULL DEFAULT '',
   upi_id TEXT NOT NULL DEFAULT '',
   billing_unit TEXT NOT NULL DEFAULT 'bhakri',
+  bhakri_price NUMERIC(10, 2) NOT NULL DEFAULT 25,
+  tiffin_price NUMERIC(10, 2) NOT NULL DEFAULT 85,
   week_start_day INTEGER NOT NULL DEFAULT 1,
   language TEXT NOT NULL DEFAULT 'en',
   active_meal_types JSONB NOT NULL DEFAULT '["breakfast","lunch","dinner"]'::jsonb,

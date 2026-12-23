@@ -44,6 +44,8 @@ export async function clearAllDataFresh(): Promise<void> {
     adminPhone: '',
     upiId: '',
     billingUnit: 'bhakri',
+    bhakriPrice: 25,
+    tiffinPrice: 85,
     weekStartDay: 1,
     language: 'en',
     activeMealTypes: ['breakfast', 'lunch', 'dinner'],
@@ -212,6 +214,8 @@ export async function resetAndSeedDemoData(): Promise<void> {
     adminPhone: '+91 98250 11223',
     upiId: 'hansaben.tiffin@okaxis',
     billingUnit: 'bhakri',
+    bhakriPrice: 25,
+    tiffinPrice: 85,
     weekStartDay: 1, // Monday
     language: 'en',
     activeMealTypes: ['breakfast', 'lunch', 'dinner'],

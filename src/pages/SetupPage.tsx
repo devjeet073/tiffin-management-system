@@ -5,7 +5,6 @@ import {
   Cloud,
   Database,
   Download,
-  IndianRupee,
   Lock,
   RefreshCw,
   Upload,
@@ -21,7 +20,7 @@ import type {
   DatabaseBackupPayload,
   MealType,
 } from '../types/domain';
-import { formatCurrency, todayIso } from '../utils/dateUtils';
+import { todayIso } from '../utils/dateUtils';
 import { downloadTextFile } from '../utils/exportUtils';
 
 export function SetupPage() {
@@ -48,7 +47,6 @@ export function SetupPage() {
   }, [lastSyncedAt, isSyncing]);
 
   const rooms = useLiveQuery(() => db.rooms.toArray(), []) ?? [];
-  const pricingRules = useLiveQuery(() => db.pricingRules.toArray(), []) ?? [];
   const schedules = useLiveQuery(() => db.recurringSchedules.toArray(), []) ?? [];
   const roomMap = new Map(rooms.map((r) => [r.id, r]));
 
@@ -58,16 +56,14 @@ export function SetupPage() {
   const [billingUnit, setBillingUnit] = useState<BillingUnit>(
     settings.billingUnit === 'tiffin' ? 'tiffin' : 'bhakri'
   );
+  const [bhakriPriceInput, setBhakriPriceInput] = useState<string>(
+    String(settings.bhakriPrice ?? 25)
+  );
+  const [tiffinPriceInput, setTiffinPriceInput] = useState<string>(
+    String(settings.tiffinPrice ?? 85)
+  );
   const [weekStartDay, setWeekStartDay] = useState<number>(settings.weekStartDay);
   const [settingsSavedMsg, setSettingsSavedMsg] = useState('');
-
-  // Pricing form
-  const [priceScope, setPriceScope] = useState<'global' | 'room'>('global');
-  const [priceRoomId, setPriceRoomId] = useState('');
-  const [priceMealType, setPriceMealType] = useState<MealType>('lunch');
-  const [priceUnit, setPriceUnit] = useState<BillingUnit>('bhakri');
-  const [priceValue, setPriceValue] = useState<number>(25);
-  const [priceEffectiveFrom, setPriceEffectiveFrom] = useState(todayIso());
 
   // Schedule form
   const [schRoomId, setSchRoomId] = useState('');
@@ -81,10 +77,16 @@ export function SetupPage() {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedBhakri = Math.max(1, Number(bhakriPriceInput) || 25);
+    const parsedTiffin = Math.max(1, Number(tiffinPriceInput) || 85);
+    setBhakriPriceInput(String(parsedBhakri));
+    setTiffinPriceInput(String(parsedTiffin));
     await tiffinRepository.updateSettings({
       businessName: bizName,
       upiId,
       billingUnit,
+      bhakriPrice: parsedBhakri,
+      tiffinPrice: parsedTiffin,
       weekStartDay,
     });
     setSettingsSavedMsg('Settings saved locally in IndexedDB.');
@@ -98,18 +100,6 @@ export function SetupPage() {
       : [...settings.activeMealTypes, meal];
     if (next.length === 0) return;
     await tiffinRepository.updateSettings({ activeMealTypes: next });
-  };
-
-  const handleAddPriceRule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await tiffinRepository.savePricingRule({
-      scope: priceScope,
-      roomId: priceScope === 'room' ? priceRoomId || rooms[0]?.id : undefined,
-      mealType: priceMealType,
-      billingUnit: priceUnit,
-      price: Number(priceValue),
-      effectiveFrom: priceEffectiveFrom,
-    });
   };
 
   const handleAddSchedule = async (e: React.FormEvent) => {
@@ -198,6 +188,40 @@ export function SetupPage() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
+                {t.setup.bhakriPrice}
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                placeholder="25"
+                value={bhakriPriceInput}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) =>
+                  setBhakriPriceInput(e.target.value.replace(/[^0-9]/g, ''))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                {t.setup.tiffinPrice}
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                placeholder="85"
+                value={tiffinPriceInput}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) =>
+                  setTiffinPriceInput(e.target.value.replace(/[^0-9]/g, ''))
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
                 {t.setup.weekStartDay}
               </label>
               <select
@@ -225,7 +249,7 @@ export function SetupPage() {
                   onClick={() => toggleMealActive(meal)}
                   className={`px-3 py-1 rounded-full text-xs font-semibold border ${
                     active
-                      ? 'bg-[#3B5E3C] text-white border-[#3B5E3C]'
+                      ? 'bg-[#1E5BB8] text-white border-[#1E5BB8]'
                       : 'bg-slate-50 text-slate-600 border-slate-300'
                   }`}
                 >
@@ -248,116 +272,6 @@ export function SetupPage() {
           </div>
         </form>
       )}
-
-      {/* Pricing Rules (Admin edits; Customers can view) */}
-      <section className="soft-card stagger-card p-4 sm:p-5 space-y-3">
-        <h3 className="text-sm font-bold text-[#191B18] flex items-center gap-2">
-          <IndianRupee className="w-4 h-4 text-[#3B5E3C]" />
-          {t.setup.pricingRules}
-        </h3>
-
-        {isAdmin && (
-          <form onSubmit={handleAddPriceRule} className="grid sm:grid-cols-5 gap-2">
-            <select
-              value={priceScope}
-              onChange={(e) => setPriceScope(e.target.value as 'global' | 'room')}
-              className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white"
-            >
-              <option value="global">Global Default</option>
-              <option value="room">Room Override</option>
-            </select>
-            {priceScope === 'room' && (
-              <select
-                value={priceRoomId || rooms[0]?.id || ''}
-                onChange={(e) => setPriceRoomId(e.target.value)}
-                className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white"
-              >
-                {rooms.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <select
-              value={priceMealType}
-              onChange={(e) => setPriceMealType(e.target.value as MealType)}
-              className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white"
-            >
-              <option value="breakfast">Breakfast</option>
-              <option value="lunch">Lunch</option>
-              <option value="dinner">Dinner</option>
-            </select>
-            <select
-              value={priceUnit}
-              onChange={(e) => {
-                const nextUnit = e.target.value as BillingUnit;
-                setPriceUnit(nextUnit);
-                setPriceValue(nextUnit === 'tiffin' ? 85 : 25);
-              }}
-              className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white"
-            >
-              <option value="bhakri">{unitLabel('bhakri', lang)}</option>
-              <option value="tiffin">{unitLabel('tiffin', lang)}</option>
-            </select>
-            <input
-              type="number"
-              min={1}
-              value={priceValue}
-              onChange={(e) => setPriceValue(Number(e.target.value))}
-              className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs"
-              placeholder="Price (₹)"
-            />
-            <div className="flex gap-1.5">
-              <input
-                type="date"
-                value={priceEffectiveFrom}
-                onChange={(e) => setPriceEffectiveFrom(e.target.value)}
-                className="flex-1 rounded-xl border border-slate-300 px-2 py-2 text-xs"
-              />
-              <button
-                type="submit"
-                className="px-3 py-2 rounded-full glass-btn-sage text-xs font-semibold"
-              >
-                {t.common.add}
-              </button>
-            </div>
-          </form>
-        )}
-
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-          {pricingRules.map((rule) => (
-            <div
-              key={rule.id}
-              className={`p-2.5 rounded-xl border text-xs flex items-center justify-between ${
-                rule.isActive
-                  ? 'bg-slate-50 border-slate-200'
-                  : 'bg-slate-100 border-slate-200 opacity-60'
-              }`}
-            >
-              <div>
-                <p className="font-semibold text-slate-800">
-                  {rule.scope === 'global'
-                    ? 'Global Default'
-                    : roomMap.get(rule.roomId ?? '')?.name}{' '}
-                  • {mealLabel(rule.mealType, lang)} ({unitLabel(rule.billingUnit ?? 'bhakri', lang)})
-                </p>
-                <p className="text-slate-500">
-                  {formatCurrency(rule.price)} • From {rule.effectiveFrom}
-                </p>
-              </div>
-              {isAdmin && (
-                <button
-                  onClick={() => tiffinRepository.togglePricingRule(rule.id, !rule.isActive)}
-                  className="text-[11px] font-semibold text-orange-600 hover:underline"
-                >
-                  {rule.isActive ? 'Disable' : 'Enable'}
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
 
       {/* Recurring Schedules */}
       {!isMember && (
@@ -477,15 +391,15 @@ export function SetupPage() {
       <section className="soft-card stagger-card p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Cloud className="w-4 h-4 text-[#3B5E3C]" />
-            <h3 className="text-sm font-bold text-[#191B18]">
+            <Cloud className="w-4 h-4 text-[#1E5BB8]" />
+            <h3 className="text-sm font-bold text-[#0F1B2D]">
               Neon PostgreSQL Sync &amp; Multi-Phone Access
             </h3>
           </div>
           <span
             className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
               neonHealth.databaseConnected
-                ? 'bg-[#E9F3EA] text-[#2E4F32] border-[#C6DEC8]'
+                ? 'bg-[#EAF2FF] text-[#16468F] border-[#C5DAFA]'
                 : 'bg-slate-100 text-slate-600 border-slate-200'
             }`}
           >
@@ -493,14 +407,14 @@ export function SetupPage() {
           </span>
         </div>
 
-        <p className="text-xs text-[#5E6E60]">
+        <p className="text-xs text-[#4B607D]">
           {neonHealth.databaseConnected
             ? `Signed in as ${cloudSession ? `${cloudSession.user.name} (${cloudSession.user.role})` : 'Guest (Sign in from header to sync)'} • Pending local changes: ${unsyncedCount}`
             : 'Add DATABASE_URL (your Neon Postgres URL) and AUTH_SECRET in Netlify Environment Variables to sync across Aunty and Room phones. Schema is in db/schema.sql and auto-initializes on first API call.'}
         </p>
 
         {lastSyncedAt && (
-          <p className="text-[11px] text-[#3B5E3C] font-medium">
+          <p className="text-[11px] text-[#1E5BB8] font-medium">
             Last synced: {new Date(lastSyncedAt).toLocaleString()}
           </p>
         )}
@@ -541,7 +455,7 @@ export function SetupPage() {
             className="flex items-center gap-1.5"
           >
             <div className="relative">
-              <Lock className="w-3.5 h-3.5 text-[#7D8C7F] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Lock className="w-3.5 h-3.5 text-[#6B809E] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="password"
                 inputMode="numeric"
@@ -550,7 +464,7 @@ export function SetupPage() {
                 value={newPin}
                 onChange={(e) => setNewPin(e.target.value)}
                 placeholder="New PIN (min 4)"
-                className="rounded-full border border-[#DCE6DD] pl-8 pr-3 py-1.5 text-xs w-36"
+                className="rounded-full border border-[#D5E3F8] pl-8 pr-3 py-1.5 text-xs w-36"
               />
             </div>
             <button
@@ -560,7 +474,7 @@ export function SetupPage() {
               Update PIN
             </button>
           </form>
-          {pinMsg && <span className="text-xs text-[#3B5E3C] font-medium">{pinMsg}</span>}
+          {pinMsg && <span className="text-xs text-[#1E5BB8] font-medium">{pinMsg}</span>}
         </div>
       </section>
 
@@ -612,7 +526,7 @@ export function SetupPage() {
                   await resetAndSeedDemoData();
                   setBackupMsg('Sample demo data loaded.');
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#DCE6DD] bg-[#F4F8F4] text-[#3B5E3C] text-xs font-semibold hover:bg-[#E7F0E8]"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#D5E3F8] bg-[#F0F6FF] text-[#1E5BB8] text-xs font-semibold hover:bg-[#E3EEFF]"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Load Sample Demo Data
               </button>

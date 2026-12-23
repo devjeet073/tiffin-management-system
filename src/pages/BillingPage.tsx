@@ -309,14 +309,14 @@ export function BillingPage() {
           className="soft-card stagger-card p-4 sm:p-5 space-y-3 print:hidden"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-[#191B18] flex items-center gap-2">
-              <FileText className="w-4 h-4 text-[#3B5E3C]" />
+            <h2 className="text-base font-bold text-[#0F1B2D] flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[#1E5BB8]" />
               {t.billing.generateBill}
             </h2>
             <button
               type="button"
               onClick={handleExportAccounting}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#3B5E3C]"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#1E5BB8]"
             >
               <Download className="w-3.5 h-3.5" />
               {t.common.exportExcel}
@@ -522,7 +522,7 @@ export function BillingPage() {
                       )}
                       <button
                         onClick={() => handlePrintBill(bill)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-btn-light text-xs font-semibold text-[#191B18]"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-btn-light text-xs font-semibold text-[#0F1B2D]"
                       >
                         <Printer className="w-3.5 h-3.5" /> {t.common.printPdf}
                       </button>
@@ -715,7 +715,7 @@ export function BillingPage() {
         </section>
 
         <section className="soft-card stagger-card p-4 space-y-2.5">
-          <h3 className="text-sm font-bold text-[#191B18]">Balance Adjustments Audit</h3>
+          <h3 className="text-sm font-bold text-[#0F1B2D]">Balance Adjustments Audit</h3>
           {visibleAdjustments.length === 0 ? (
             <p className="text-xs text-slate-500 py-4 text-center">{t.common.noData}</p>
           ) : (

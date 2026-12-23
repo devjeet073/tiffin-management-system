@@ -25,20 +25,20 @@ export function LoginScreen() {
   };
 
   return (
-    <div className="min-h-screen text-[#191B18] flex flex-col justify-center px-4 py-8 relative">
+    <div className="min-h-screen text-[#0F1B2D] flex flex-col justify-center px-4 py-8 relative">
       <AmbientBackdrop />
       <div className="max-w-md w-full mx-auto space-y-5">
         {/* Top Brand + Language Toggle */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-[#3B5E3C] text-white flex items-center justify-center shadow-sm">
+            <div className="w-10 h-10 rounded-2xl bg-[#1E5BB8] text-white flex items-center justify-center shadow-sm">
               <UtensilsCrossed className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-bold text-base text-[#191B18]">
+              <h1 className="font-bold text-base text-[#0F1B2D]">
                 {settings.businessName || "Aunty's Home Tiffin"}
               </h1>
-              <p className="text-[11px] text-[#5E6E60]">
+              <p className="text-[11px] text-[#4B607D]">
                 {neonHealth.databaseConnected ? 'Neon Postgres Cloud' : 'Local Ledger'}
               </p>
             </div>
@@ -47,7 +47,7 @@ export function LoginScreen() {
           <button
             type="button"
             onClick={() => setLanguage(lang === 'en' ? 'gu' : 'en')}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full glass-pill text-xs font-semibold text-[#3B5E3C] hover:bg-white/80"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full glass-pill text-xs font-semibold text-[#1E5BB8] hover:bg-white/80"
           >
             <Languages className="w-3.5 h-3.5" />
             <span>{lang === 'en' ? 'ગુજરાતી' : 'EN'}</span>
@@ -57,10 +57,10 @@ export function LoginScreen() {
         {/* Login Card */}
         <form onSubmit={handleSubmit} className="soft-card p-6 space-y-4">
           <div className="space-y-1">
-            <h2 className="text-xl font-extrabold text-[#191B18]">
+            <h2 className="text-xl font-extrabold text-[#0F1B2D]">
               {lang === 'gu' ? 'એપમાં સાઇન ઇન કરો' : 'Sign In to Continue'}
             </h2>
-            <p className="text-xs text-[#5E6E60]">
+            <p className="text-xs text-[#4B607D]">
               {lang === 'gu'
                 ? 'આન્ટી (એડમિન), મુખ્ય ગ્રાહક અથવા રૂમના સભ્ય તરીકે લૉગિન કરો.'
                 : 'Log in as Admin (Aunty), Primary Customer, or Room Member.'}
@@ -76,11 +76,11 @@ export function LoginScreen() {
 
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-semibold text-[#5E6E60] mb-1">
+              <label className="block text-xs font-semibold text-[#4B607D] mb-1">
                 {lang === 'gu' ? 'નામ, ફોન નંબર અથવા "admin"' : 'Name, Phone Number, or "admin"'}
               </label>
               <div className="relative">
-                <Phone className="w-4 h-4 text-[#7D8C7F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Phone className="w-4 h-4 text-[#6B809E] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   required
                   autoComplete="username"
@@ -93,11 +93,11 @@ export function LoginScreen() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#5E6E60] mb-1">
+              <label className="block text-xs font-semibold text-[#4B607D] mb-1">
                 {lang === 'gu' ? 'PIN દાખલ કરો' : 'PIN'}
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-[#7D8C7F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Lock className="w-4 h-4 text-[#6B809E] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   required
                   type="password"
@@ -132,8 +132,8 @@ export function LoginScreen() {
                 : 'Sign In'}
           </button>
 
-          <div className="p-3 rounded-2xl glass-subcard text-[11px] text-[#4E6450] space-y-1">
-            <div className="flex items-center gap-1.5 font-semibold text-[#3B5E3C]">
+          <div className="p-3 rounded-2xl glass-subcard text-[11px] text-[#3B5170] space-y-1">
+            <div className="flex items-center gap-1.5 font-semibold text-[#1E5BB8]">
               <Cloud className="w-3.5 h-3.5" />
               <span>{lang === 'gu' ? 'પ્રથમ વખત લૉગિન?' : 'First-time login help'}</span>
             </div>

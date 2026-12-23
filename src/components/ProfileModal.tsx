@@ -66,8 +66,8 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
       >
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="font-bold text-[#191B18] text-base">Edit Profile</h3>
-            <p className="text-[11px] text-[#5E6E60]">
+            <h3 className="font-bold text-[#0F1B2D] text-base">Edit Profile</h3>
+            <p className="text-[11px] text-[#4B607D]">
               Role:{' '}
               {currentUser.role === 'admin'
                 ? t.adminRole
@@ -79,7 +79,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#191B18]"
+            className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#0F1B2D]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -87,9 +87,9 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
 
         <div className="space-y-2.5">
           <div>
-            <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">Name</label>
+            <label className="block text-[11px] font-semibold text-[#4B607D] mb-1">Name</label>
             <div className="relative">
-              <User className="w-4 h-4 text-[#7D8C7F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <User className="w-4 h-4 text-[#6B809E] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 required
                 value={name}
@@ -100,11 +100,11 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+            <label className="block text-[11px] font-semibold text-[#4B607D] mb-1">
               {t.rooms.phone}
             </label>
             <div className="relative">
-              <Phone className="w-4 h-4 text-[#7D8C7F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Phone className="w-4 h-4 text-[#6B809E] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
@@ -117,7 +117,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
           {isAdmin && (
             <>
               <div>
-                <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+                <label className="block text-[11px] font-semibold text-[#4B607D] mb-1">
                   {t.setup.businessName}
                 </label>
                 <input
@@ -127,7 +127,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+                <label className="block text-[11px] font-semibold text-[#4B607D] mb-1">
                   {t.setup.upiId}
                 </label>
                 <input
@@ -141,11 +141,11 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
           )}
 
           <div>
-            <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+            <label className="block text-[11px] font-semibold text-[#4B607D] mb-1">
               New PIN (optional)
             </label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-[#7D8C7F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Lock className="w-4 h-4 text-[#6B809E] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="password"
                 inputMode="numeric"
@@ -164,7 +164,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-full glass-btn-light text-xs font-semibold text-[#191B18]"
+            className="px-4 py-2 rounded-full glass-btn-light text-xs font-semibold text-[#0F1B2D]"
           >
             {t.common.cancel}
           </button>

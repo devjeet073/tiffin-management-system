@@ -146,7 +146,7 @@ export function RoomsPage({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-bold text-[#191B18]">{t.rooms.title}</h2>
+        <h2 className="text-lg font-bold text-[#0F1B2D]">{t.rooms.title}</h2>
         {isAdmin && visibleRooms.length > 0 && (
           <button
             onClick={() => setShowAddRoom(!showAddRoom)}
@@ -161,12 +161,12 @@ export function RoomsPage({
       {isAdmin && visibleRooms.length === 0 && !showAddRoom && (
         <div className="min-h-[55vh] flex items-center justify-center">
           <div className="soft-card stagger-card p-7 max-w-sm w-full text-center space-y-4">
-            <div className="w-14 h-14 rounded-full glass-subcard text-[#3B5E3C] flex items-center justify-center mx-auto">
+            <div className="w-14 h-14 rounded-full glass-subcard text-[#1E5BB8] flex items-center justify-center mx-auto">
               <Building2 className="w-7 h-7" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-base font-bold text-[#191B18]">No Rooms Added Yet</h3>
-              <p className="text-xs text-[#5E6E60]">
+              <h3 className="text-base font-bold text-[#0F1B2D]">No Rooms Added Yet</h3>
+              <p className="text-xs text-[#4B607D]">
                 Create your first room and add members to start tracking daily tiffin meals and bills.
               </p>
             </div>
@@ -226,7 +226,7 @@ export function RoomsPage({
             <button
               type="button"
               onClick={() => setShowAddRoom(false)}
-              className="px-4 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#191B18]"
+              className="px-4 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#0F1B2D]"
             >
               {t.common.cancel}
             </button>
@@ -253,7 +253,7 @@ export function RoomsPage({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-bold text-[#191B18] text-base">{room.name}</h3>
+                    <h3 className="font-bold text-[#0F1B2D] text-base">{room.name}</h3>
                     {!room.isActive && (
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-100/80 text-rose-700 font-semibold">
                         Inactive
@@ -264,10 +264,10 @@ export function RoomsPage({
 
                 <div className="flex items-start gap-2 shrink-0">
                   <div className="text-right">
-                    <p className="text-[11px] text-[#5E6E60]">{t.rooms.outstanding}</p>
+                    <p className="text-[11px] text-[#4B607D]">{t.rooms.outstanding}</p>
                     <p
                       className={`text-base font-bold ${
-                        room.outstandingBalance > 0 ? 'text-rose-600' : 'text-[#2E4F32]'
+                        room.outstandingBalance > 0 ? 'text-rose-600' : 'text-[#16468F]'
                       }`}
                     >
                       {formatCurrency(room.outstandingBalance, settings.currencySymbol)}
@@ -277,9 +277,9 @@ export function RoomsPage({
                     <button
                       onClick={() => openEditModal(room)}
                       title="Edit Room"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#191B18]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#0F1B2D]"
                     >
-                      <Edit3 className="w-3.5 h-3.5 text-[#3B5E3C]" />
+                      <Edit3 className="w-3.5 h-3.5 text-[#1E5BB8]" />
                       <span>Edit</span>
                     </button>
                   )}
@@ -288,13 +288,13 @@ export function RoomsPage({
 
               <div className="pt-2 border-t border-white/60 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#5E6E60] flex items-center gap-1">
+                  <span className="text-xs font-semibold text-[#4B607D] flex items-center gap-1">
                     <Users className="w-3.5 h-3.5" /> {t.rooms.members} ({roomMembers.length})
                   </span>
                   {!isMember && (
                     <button
                       onClick={() => setAddingMemberRoomId(room.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-btn-light text-xs font-semibold text-[#3B5E3C]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-btn-light text-xs font-semibold text-[#1E5BB8]"
                     >
                       <UserPlus className="w-3.5 h-3.5" /> {t.rooms.addMember}
                     </button>
@@ -307,18 +307,18 @@ export function RoomsPage({
                       key={m.id}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs ${
                         m.isActive
-                          ? 'glass-pill text-[#191B18]'
+                          ? 'glass-pill text-[#0F1B2D]'
                           : 'glass-subcard text-slate-400 line-through'
                       }`}
                     >
                       <span>{m.name}</span>
                       {m.isPrimary && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#3B5E3C]/85 text-white font-semibold">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#1E5BB8]/85 text-white font-semibold">
                           Primary
                         </span>
                       )}
                       {!m.isPrimary && m.canLogin && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#3B5E3C]/15 text-[#2E4F32] font-semibold">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#1E5BB8]/15 text-[#16468F] font-semibold">
                           Login
                         </span>
                       )}
@@ -327,7 +327,7 @@ export function RoomsPage({
                           onClick={() => openEditMemberModal(m)}
                           title={`Edit ${m.name}`}
                           aria-label={`Edit ${m.name}`}
-                          className="p-0.5 rounded-full text-[#3B5E3C] hover:bg-white/70"
+                          className="p-0.5 rounded-full text-[#1E5BB8] hover:bg-white/70"
                         >
                           <Edit3 className="w-3 h-3" />
                         </button>
@@ -354,11 +354,11 @@ export function RoomsPage({
             className="glass-modal rounded-[26px] max-w-md w-full p-5 space-y-3"
           >
             <div className="flex items-center justify-between">
-              <h4 className="font-bold text-[#191B18]">Edit Room — {editingRoom.name}</h4>
+              <h4 className="font-bold text-[#0F1B2D]">Edit Room — {editingRoom.name}</h4>
               <button
                 type="button"
                 onClick={() => setEditingRoom(null)}
-                className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#191B18]"
+                className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#0F1B2D]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -366,7 +366,7 @@ export function RoomsPage({
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+                <label className="block text-[11px] font-semibold text-[#4B607D] mb-1">
                   {t.rooms.roomNumber}
                 </label>
                 <input
@@ -377,7 +377,7 @@ export function RoomsPage({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+                <label className="block text-[11px] font-semibold text-[#4B607D] mb-1">
                   {t.rooms.roomName}
                 </label>
                 <input
@@ -391,7 +391,7 @@ export function RoomsPage({
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+                <label className="block text-[11px] font-semibold text-[#4B607D] mb-1">
                   {t.rooms.primaryCustomer}
                 </label>
                 <input
@@ -402,7 +402,7 @@ export function RoomsPage({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+                <label className="block text-[11px] font-semibold text-[#4B607D] mb-1">
                   {t.rooms.phone}
                 </label>
                 <input
@@ -413,7 +413,7 @@ export function RoomsPage({
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-[#4E6450]">
+            <label className="flex items-center gap-2 text-xs text-[#3B5170]">
               <input
                 type="checkbox"
                 checked={editIsActive}
@@ -426,7 +426,7 @@ export function RoomsPage({
               <button
                 type="button"
                 onClick={() => setEditingRoom(null)}
-                className="px-4 py-2 rounded-full glass-btn-light text-xs font-semibold text-[#191B18]"
+                className="px-4 py-2 rounded-full glass-btn-light text-xs font-semibold text-[#0F1B2D]"
               >
                 {t.common.cancel}
               </button>
@@ -454,18 +454,18 @@ export function RoomsPage({
             className="glass-modal rounded-[24px] max-w-sm w-full p-5 space-y-3"
           >
             <div className="flex items-center justify-between">
-              <h4 className="font-bold text-[#191B18]">Edit Member</h4>
+              <h4 className="font-bold text-[#0F1B2D]">Edit Member</h4>
               <button
                 type="button"
                 onClick={() => setEditingMember(null)}
-                className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#191B18]"
+                className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#0F1B2D]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+              <label className="block text-[11px] font-semibold text-[#4B607D] mb-1">
                 Member Name
               </label>
               <input
@@ -477,7 +477,7 @@ export function RoomsPage({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-[#5E6E60] mb-1">
+              <label className="block text-[11px] font-semibold text-[#4B607D] mb-1">
                 {t.rooms.phone}
               </label>
               <input
@@ -490,7 +490,7 @@ export function RoomsPage({
 
             {!editingMember.isPrimary && (
               <div className="space-y-2 pt-1">
-                <label className="flex items-center gap-2 text-xs text-[#4E6450]">
+                <label className="flex items-center gap-2 text-xs text-[#3B5170]">
                   <input
                     type="checkbox"
                     checked={editMemberCanLogin}
@@ -498,7 +498,7 @@ export function RoomsPage({
                   />
                   Allow Member Login (Default PIN: 1234)
                 </label>
-                <label className="flex items-center gap-2 text-xs text-[#4E6450]">
+                <label className="flex items-center gap-2 text-xs text-[#3B5170]">
                   <input
                     type="checkbox"
                     checked={editMemberActive}
@@ -513,7 +513,7 @@ export function RoomsPage({
               <button
                 type="button"
                 onClick={() => setEditingMember(null)}
-                className="px-4 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#191B18]"
+                className="px-4 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#0F1B2D]"
               >
                 {t.common.cancel}
               </button>
@@ -540,7 +540,7 @@ export function RoomsPage({
             onSubmit={handleAddMember}
             className="glass-modal rounded-[24px] max-w-sm w-full p-5 space-y-3"
           >
-            <h4 className="font-bold text-[#191B18]">{t.rooms.addMember}</h4>
+            <h4 className="font-bold text-[#0F1B2D]">{t.rooms.addMember}</h4>
             <input
               required
               placeholder="Member name"
@@ -554,7 +554,7 @@ export function RoomsPage({
               onChange={(e) => setNewMemberPhone(e.target.value)}
               className="w-full rounded-2xl glass-input px-3 py-2 text-sm"
             />
-            <label className="flex items-center gap-2 text-xs text-[#4E6450]">
+            <label className="flex items-center gap-2 text-xs text-[#3B5170]">
               <input
                 type="checkbox"
                 checked={newMemberCanLogin}
@@ -566,7 +566,7 @@ export function RoomsPage({
               <button
                 type="button"
                 onClick={() => setAddingMemberRoomId(null)}
-                className="px-4 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#191B18]"
+                className="px-4 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#0F1B2D]"
               >
                 {t.common.cancel}
               </button>

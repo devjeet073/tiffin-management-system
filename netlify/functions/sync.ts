@@ -56,11 +56,13 @@ export const handler: Handler = async (event) => {
           await sql`
             INSERT INTO app_settings (
               id, business_name, admin_name, admin_phone, upi_id, billing_unit,
+              bhakri_price, tiffin_price,
               week_start_day, language, active_meal_types, currency_symbol,
               created_at, updated_at, deleted_at
             ) VALUES (
               ${String(s.id || 'default')}, ${String(s.businessName || '')}, ${String(s.adminName || '')},
               ${String(s.adminPhone || '')}, ${String(s.upiId || '')}, ${String(s.billingUnit || 'bhakri')},
+              ${Number(s.bhakriPrice ?? 25)}, ${Number(s.tiffinPrice ?? 85)},
               ${Number(s.weekStartDay ?? 1)}, ${String(s.language || 'en')},
               ${JSON.stringify(s.activeMealTypes || ['breakfast', 'lunch', 'dinner'])}::jsonb,
               ${String(s.currencySymbol || '₹')},
@@ -72,6 +74,8 @@ export const handler: Handler = async (event) => {
               admin_phone = EXCLUDED.admin_phone,
               upi_id = EXCLUDED.upi_id,
               billing_unit = EXCLUDED.billing_unit,
+              bhakri_price = EXCLUDED.bhakri_price,
+              tiffin_price = EXCLUDED.tiffin_price,
               week_start_day = EXCLUDED.week_start_day,
               language = EXCLUDED.language,
               active_meal_types = EXCLUDED.active_meal_types,
@@ -338,11 +342,18 @@ export const handler: Handler = async (event) => {
               ${iso(e.createdAt)}, ${iso(e.updatedAt)}, ${e.deletedAt ? iso(e.deletedAt) : null}
             )
             ON CONFLICT (id) DO UPDATE SET
+              room_id = CASE WHEN ${isAdmin} THEN EXCLUDED.room_id ELSE meal_entries.room_id END,
+              meal_type = CASE WHEN ${isAdmin} THEN EXCLUDED.meal_type ELSE meal_entries.meal_type END,
+              meal_date = CASE WHEN ${isAdmin} THEN EXCLUDED.meal_date ELSE meal_entries.meal_date END,
+              entry_mode = CASE WHEN ${isAdmin} THEN EXCLUDED.entry_mode ELSE meal_entries.entry_mode END,
               total_quantity = EXCLUDED.total_quantity,
               member_allocations = EXCLUDED.member_allocations,
+              billing_unit = CASE WHEN ${isAdmin} THEN EXCLUDED.billing_unit ELSE meal_entries.billing_unit END,
               notes = EXCLUDED.notes,
               status = EXCLUDED.status,
+              price_snapshot = CASE WHEN ${isAdmin} THEN EXCLUDED.price_snapshot ELSE meal_entries.price_snapshot END,
               total_amount = EXCLUDED.total_amount,
+              covered_by_subscription = CASE WHEN ${isAdmin} THEN EXCLUDED.covered_by_subscription ELSE meal_entries.covered_by_subscription END,
               approved_by_user_id = EXCLUDED.approved_by_user_id,
               approved_at = EXCLUDED.approved_at,
               approval_notes = EXCLUDED.approval_notes,
@@ -554,6 +565,8 @@ export const handler: Handler = async (event) => {
           adminPhone: s.admin_phone,
           upiId: s.upi_id,
           billingUnit: s.billing_unit,
+          bhakriPrice: Number(s.bhakri_price ?? 25),
+          tiffinPrice: Number(s.tiffin_price ?? 85),
           weekStartDay: Number(s.week_start_day),
           language: s.language,
           activeMealTypes: s.active_meal_types,

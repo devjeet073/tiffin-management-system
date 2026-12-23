@@ -43,8 +43,8 @@ export function NotificationsDrawer({
     >
       <div className="w-full max-w-md glass-modal border-l border-white/75 h-full flex flex-col">
         <div className="px-4 py-3.5 border-b border-white/60 flex items-center justify-between bg-white/40 backdrop-blur-md">
-          <div className="flex items-center gap-2 font-bold text-[#191B18]">
-            <Bell className="w-5 h-5 text-[#3B5E3C]" />
+          <div className="flex items-center gap-2 font-bold text-[#0F1B2D]">
+            <Bell className="w-5 h-5 text-[#1E5BB8]" />
             <span>{t.common.notifications}</span>
           </div>
           <div className="flex items-center gap-2">
@@ -84,12 +84,12 @@ export function NotificationsDrawer({
                 className={`p-3.5 rounded-2xl cursor-pointer transition duration-300 ${
                   n.isRead
                     ? 'glass-subcard opacity-75'
-                    : 'glass-subcard bg-white/75 border-[#94B897] shadow-sm'
+                    : 'glass-subcard bg-white/75 border-[#93B8EB] shadow-sm'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-semibold text-[#191B18]">{n.title}</p>
-                  {!n.isRead && <span className="w-2 h-2 rounded-full bg-[#3B5E3C] mt-1.5 shrink-0" />}
+                  <p className="text-sm font-semibold text-[#0F1B2D]">{n.title}</p>
+                  {!n.isRead && <span className="w-2 h-2 rounded-full bg-[#1E5BB8] mt-1.5 shrink-0" />}
                 </div>
                 <p className="text-xs text-slate-600 mt-1">{n.message}</p>
                 <p className="text-[11px] text-slate-400 mt-1.5">
