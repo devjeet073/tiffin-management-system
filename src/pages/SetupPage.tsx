@@ -182,7 +182,7 @@ export function SetupPage() {
       {isAdmin && (
         <form
           onSubmit={handleSaveSettings}
-          className="soft-card p-4 sm:p-5 space-y-3"
+          className="soft-card stagger-card p-4 sm:p-5 space-y-3"
         >
           <h3 className="text-sm font-bold text-slate-800">{t.setup.businessSettings}</h3>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -263,7 +263,7 @@ export function SetupPage() {
           <div className="flex items-center gap-3">
             <button
               type="submit"
-              className="px-4 py-2 rounded-full bg-[#191B18] text-white text-xs font-semibold hover:bg-[#2E322D]"
+              className="px-4 py-2 rounded-full glass-btn-dark text-xs font-semibold"
             >
               {t.common.save}
             </button>
@@ -275,7 +275,7 @@ export function SetupPage() {
       )}
 
       {/* Pricing Rules (Admin edits; Customers can view) */}
-      <section className="soft-card p-4 sm:p-5 space-y-3">
+      <section className="soft-card stagger-card p-4 sm:p-5 space-y-3">
         <h3 className="text-sm font-bold text-[#191B18] flex items-center gap-2">
           <IndianRupee className="w-4 h-4 text-[#3B5E3C]" />
           {t.setup.pricingRules}
@@ -330,7 +330,7 @@ export function SetupPage() {
               />
               <button
                 type="submit"
-                className="px-3 py-2 rounded-full bg-[#3B5E3C] text-white text-xs font-semibold"
+                className="px-3 py-2 rounded-full glass-btn-sage text-xs font-semibold"
               >
                 {t.common.add}
               </button>
@@ -374,7 +374,7 @@ export function SetupPage() {
 
       {/* Fixed Subscriptions */}
       {!isMember && (
-        <section className="soft-card p-4 sm:p-5 space-y-3">
+        <section className="soft-card stagger-card p-4 sm:p-5 space-y-3">
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
             <Repeat className="w-4 h-4 text-emerald-600" />
             {t.setup.subscriptions}
@@ -486,7 +486,7 @@ export function SetupPage() {
 
       {/* Recurring Schedules */}
       {!isMember && (
-        <section className="soft-card p-4 sm:p-5 space-y-3">
+        <section className="soft-card stagger-card p-4 sm:p-5 space-y-3">
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
             <CalendarClock className="w-4 h-4 text-amber-600" />
             {t.setup.schedules}
@@ -599,7 +599,7 @@ export function SetupPage() {
       )}
 
       {/* Neon PostgreSQL Cloud Sync & Security */}
-      <section className="soft-card p-4 sm:p-5 space-y-3">
+      <section className="soft-card stagger-card p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Cloud className="w-4 h-4 text-[#3B5E3C]" />
@@ -631,59 +631,66 @@ export function SetupPage() {
         )}
         {syncError && <p className="text-xs text-rose-600 font-semibold">{syncError}</p>}
 
-        {cloudSession && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {neonHealth.databaseConnected && cloudSession && (
             <button
               type="button"
               onClick={() => syncNow()}
               disabled={isSyncing}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#3B5E3C] text-white text-xs font-semibold hover:bg-[#2E4F32] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full glass-btn-sage text-xs font-semibold disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
               {isSyncing ? 'Syncing...' : 'Sync Now'}
             </button>
+          )}
 
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setPinMsg('');
-                try {
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setPinMsg('');
+              try {
+                if (neonHealth.databaseConnected && cloudSession) {
                   await setUserPinInNeon(newPin);
-                  setNewPin('');
                   setPinMsg('PIN updated in Neon Postgres.');
-                } catch (err) {
-                  setPinMsg(err instanceof Error ? err.message : 'Unable to update PIN');
+                } else {
+                  const pins = JSON.parse(localStorage.getItem('tiffin_local_pins_v1') || '{}') as Record<string, string>;
+                  pins[currentUser.id] = newPin.trim();
+                  localStorage.setItem('tiffin_local_pins_v1', JSON.stringify(pins));
+                  setPinMsg('PIN updated locally.');
                 }
-              }}
-              className="flex items-center gap-1.5"
+                setNewPin('');
+              } catch (err) {
+                setPinMsg(err instanceof Error ? err.message : 'Unable to update PIN');
+              }
+            }}
+            className="flex items-center gap-1.5"
+          >
+            <div className="relative">
+              <Lock className="w-3.5 h-3.5 text-[#7D8C7F] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="password"
+                inputMode="numeric"
+                minLength={4}
+                required
+                value={newPin}
+                onChange={(e) => setNewPin(e.target.value)}
+                placeholder="New PIN (min 4)"
+                className="rounded-full border border-[#DCE6DD] pl-8 pr-3 py-1.5 text-xs w-36"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-3 py-1.5 rounded-full glass-btn-dark text-xs font-semibold"
             >
-              <div className="relative">
-                <Lock className="w-3.5 h-3.5 text-[#7D8C7F] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  minLength={4}
-                  required
-                  value={newPin}
-                  onChange={(e) => setNewPin(e.target.value)}
-                  placeholder="New PIN (min 4)"
-                  className="rounded-full border border-[#DCE6DD] pl-8 pr-3 py-1.5 text-xs w-36"
-                />
-              </div>
-              <button
-                type="submit"
-                className="px-3 py-1.5 rounded-full bg-[#191B18] text-white text-xs font-semibold"
-              >
-                Update PIN
-              </button>
-            </form>
-            {pinMsg && <span className="text-xs text-[#3B5E3C] font-medium">{pinMsg}</span>}
-          </div>
-        )}
+              Update PIN
+            </button>
+          </form>
+          {pinMsg && <span className="text-xs text-[#3B5E3C] font-medium">{pinMsg}</span>}
+        </div>
       </section>
 
       {/* Phase 1 Backup & Migration Export */}
-      <section className="soft-card p-4 sm:p-5 space-y-3">
+      <section className="soft-card stagger-card p-4 sm:p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Database className="w-4 h-4 text-indigo-600" />
           <h3 className="text-sm font-bold text-slate-800">{t.setup.backupRestore}</h3>

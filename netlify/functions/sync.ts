@@ -147,6 +147,17 @@ export const handler: Handler = async (event) => {
       if (payload.users?.length && (isAdmin || claims.role === 'customer')) {
         for (const u of payload.users) {
           if (!isAdmin && (u.roomId !== userRoomId || u.role !== 'member')) continue;
+          // Never insert duplicate admin rows from local placeholder seeds
+          if (u.role === 'admin') {
+            await sql`
+              UPDATE users SET
+                name = ${String(u.name)},
+                phone = ${String(u.phone || '')},
+                updated_at = ${iso(u.updatedAt)}
+              WHERE id = ${String(u.id)} AND ${iso(u.updatedAt)} >= updated_at
+            `;
+            continue;
+          }
           await sql`
             INSERT INTO users (
               id, name, phone, role, room_id, member_id, is_active,

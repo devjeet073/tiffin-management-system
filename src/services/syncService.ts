@@ -183,6 +183,7 @@ export async function syncWithNeon(): Promise<{ syncedAt: string }> {
   }
 
   const { data } = result;
+  const incomingUserIds = new Set((data.users ?? []).map((u) => u.id));
   await db.transaction(
     'rw',
     [
@@ -202,7 +203,16 @@ export async function syncWithNeon(): Promise<{ syncedAt: string }> {
     ],
     async () => {
       if (data.settings?.length) await db.settings.bulkPut(data.settings);
-      if (data.users?.length) await db.users.bulkPut(data.users);
+      if (data.users?.length) {
+        // Remove stale local placeholder admin rows that aren't in Neon
+        const existingUsers = await db.users.toArray();
+        for (const u of existingUsers) {
+          if (u.role === 'admin' && !incomingUserIds.has(u.id)) {
+            await db.users.delete(u.id);
+          }
+        }
+        await db.users.bulkPut(data.users);
+      }
       if (data.rooms?.length) await db.rooms.bulkPut(data.rooms);
       if (data.members?.length) await db.members.bulkPut(data.members);
       if (data.pricingRules?.length) await db.pricingRules.bulkPut(data.pricingRules);

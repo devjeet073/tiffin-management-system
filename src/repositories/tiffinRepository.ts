@@ -74,7 +74,21 @@ async function emitNotification(
   }
 }
 
-export const tiffinRepository = {
+function notifyDataChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('tiffin-data-changed'));
+  }
+}
+
+const READ_ONLY_METHODS = new Set([
+  'getSettings',
+  'resolveMealPrice',
+  'isMealCoveredBySubscription',
+  'getPendingScheduleOccurrences',
+  'exportBackupJson',
+]);
+
+const rawRepository = {
   async getSettings(): Promise<AppSettings | undefined> {
     return db.settings.get('default');
   },
@@ -197,7 +211,39 @@ export const tiffinRepository = {
   },
 
   async updateRoom(roomId: string, patch: Partial<Room>): Promise<void> {
-    await db.rooms.update(roomId, { ...patch, updatedAt: nowIso() });
+    const ts = nowIso();
+    await db.transaction('rw', db.rooms, db.members, db.users, async () => {
+      const existing = await db.rooms.get(roomId);
+      await db.rooms.update(roomId, { ...patch, updatedAt: ts, syncStatus: 'local' });
+
+      if (
+        existing &&
+        (patch.primaryCustomerName !== undefined || patch.contactPhone !== undefined)
+      ) {
+        const nextName = patch.primaryCustomerName ?? existing.primaryCustomerName;
+        const nextPhone = patch.contactPhone ?? existing.contactPhone;
+
+        if (existing.primaryCustomerId) {
+          await db.users.update(existing.primaryCustomerId, {
+            name: nextName,
+            phone: nextPhone,
+            updatedAt: ts,
+            syncStatus: 'local',
+          });
+        }
+
+        const roomMembers = await db.members.where('roomId').equals(roomId).toArray();
+        const primaryMember = roomMembers.find((m) => m.isPrimary);
+        if (primaryMember) {
+          await db.members.update(primaryMember.id, {
+            name: nextName,
+            phone: nextPhone,
+            updatedAt: ts,
+            syncStatus: 'local',
+          });
+        }
+      }
+    });
   },
 
   async addRoomMember(input: {
@@ -233,7 +279,33 @@ export const tiffinRepository = {
   },
 
   async toggleMemberActive(memberId: string, isActive: boolean): Promise<void> {
-    await db.members.update(memberId, { isActive, updatedAt: nowIso() });
+    await db.members.update(memberId, { isActive, updatedAt: nowIso(), syncStatus: 'local' });
+  },
+
+  async enableMemberLogin(memberId: string): Promise<void> {
+    const member = await db.members.get(memberId);
+    if (!member) return;
+    const ts = nowIso();
+    await db.transaction('rw', db.members, db.users, async () => {
+      await db.members.update(memberId, {
+        canLogin: true,
+        updatedAt: ts,
+        syncStatus: 'local',
+      });
+      const existingUsers = await db.users.toArray();
+      const linked = existingUsers.find((u) => u.memberId === memberId);
+      if (!linked) {
+        await db.users.add({
+          ...makeBase(),
+          name: member.name,
+          phone: member.phone ?? '',
+          role: member.isPrimary ? 'customer' : 'member',
+          roomId: member.roomId,
+          memberId: member.id,
+          isActive: member.isActive,
+        });
+      }
+    });
   },
 
   // --- Pricing & Subscriptions ---
@@ -1132,6 +1204,20 @@ export const tiffinRepository = {
     );
   },
 };
+
+export const tiffinRepository: typeof rawRepository = new Proxy(rawRepository, {
+  get(target, prop, receiver) {
+    const value = Reflect.get(target, prop, receiver);
+    if (typeof value !== 'function' || READ_ONLY_METHODS.has(String(prop))) {
+      return value;
+    }
+    return async (...args: unknown[]) => {
+      const result = await (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);
+      notifyDataChanged();
+      return result;
+    };
+  },
+});
 
 async function applyVerifiedPaymentEffect(payment: Payment): Promise<void> {
   const room = await db.rooms.get(payment.roomId);

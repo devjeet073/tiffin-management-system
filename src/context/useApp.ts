@@ -5,10 +5,10 @@ import type { AppSettings, LanguageCode, UserAccount } from '../types/domain';
 
 export interface AppContextValue {
   ready: boolean;
+  isAuthenticated: boolean;
   settings: AppSettings;
   users: UserAccount[];
   currentUser: UserAccount;
-  setCurrentUserId: (id: string) => void;
   lang: LanguageCode;
   setLanguage: (lang: LanguageCode) => Promise<void>;
   t: ReturnType<typeof getT>;
@@ -20,8 +20,8 @@ export interface AppContextValue {
   isSyncing: boolean;
   lastSyncedAt: string | null;
   syncError: string | null;
-  signInNeon: (identifier: string, pin: string) => Promise<void>;
-  signOutNeon: () => void;
+  signIn: (identifier: string, pin: string) => Promise<void>;
+  signOut: () => void;
   syncNow: () => Promise<void>;
 }
 

@@ -54,7 +54,7 @@ export async function clearAllDataFresh(): Promise<void> {
     id: adminId,
     createdAt: now,
     updatedAt: now,
-    syncStatus: 'local',
+    syncStatus: 'synced',
     name: 'Hansaben (Aunty)',
     phone: '',
     role: 'admin',

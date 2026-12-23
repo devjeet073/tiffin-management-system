@@ -1,4 +1,23 @@
-import type { BillingFrequency } from '../types/domain';
+import type { BillingFrequency, MealType } from '../types/domain';
+
+export function getDefaultMealTypeForTime(
+  activeMeals: MealType[] = ['breakfast', 'lunch', 'dinner']
+): MealType {
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes();
+
+  let preferred: MealType;
+  if (mins >= 4 * 60 && mins < 11 * 60 + 30) {
+    preferred = 'breakfast';
+  } else if (mins >= 11 * 60 + 30 && mins < 17 * 60) {
+    preferred = 'lunch';
+  } else {
+    preferred = 'dinner';
+  }
+
+  if (activeMeals.includes(preferred)) return preferred;
+  return activeMeals[0] ?? 'lunch';
+}
 
 export function todayIso(): string {
   const now = new Date();

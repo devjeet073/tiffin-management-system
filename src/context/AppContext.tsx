@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/database';
 import { seedDatabaseIfEmpty } from '../db/seed';
@@ -21,6 +21,9 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+const LOCAL_AUTH_KEY = 'tiffin_local_auth_user_id';
+const LOCAL_PINS_KEY = 'tiffin_local_pins_v1';
+
 const DEFAULT_SETTINGS: AppSettings = {
   id: 'default',
   createdAt: '',
@@ -37,20 +40,28 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 const DEFAULT_USER: UserAccount = {
-  id: 'loading-admin',
+  id: 'guest',
   createdAt: '',
   updatedAt: '',
-  name: 'Hansaben (Aunty)',
+  name: 'Guest',
   phone: '',
   role: 'admin',
-  isActive: true,
+  isActive: false,
 };
+
+function getLocalPins(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_PINS_KEY) || '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
-  const [selectedUserId, setSelectedUserId] = useState<string>(() => {
-    return localStorage.getItem('tiffin_active_user_id') ?? '';
-  });
+  const [localAuthUserId, setLocalAuthUserId] = useState<string>(
+    () => localStorage.getItem(LOCAL_AUTH_KEY) ?? ''
+  );
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -64,6 +75,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
 
   const syncNow = useCallback(async () => {
     if (!navigator.onLine) return;
@@ -86,12 +98,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     seedDatabaseIfEmpty().then(async () => {
-      setReady(true);
       const health = await checkNeonHealth();
       setNeonHealth(health);
       if (health.databaseConnected && getSavedSession()) {
         await syncNow();
       }
+      setReady(true);
     });
   }, [syncNow]);
 
@@ -107,13 +119,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
     };
+    const onDataChanged = () => {
+      if (!neonHealth.databaseConnected || !getSavedSession() || !navigator.onLine) return;
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = window.setTimeout(() => {
+        syncNow();
+      }, 600);
+    };
+
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('tiffin-data-changed', onDataChanged);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('tiffin-data-changed', onDataChanged);
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     };
   }, [neonHealth.databaseConnected, syncNow]);
 
@@ -123,18 +146,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const settings = dbSettings ?? DEFAULT_SETTINGS;
   const activeUsers = dbUsers.filter((u) => u.isActive);
 
-  const currentUser =
-    (cloudSession &&
-      (activeUsers.find((u) => u.id === cloudSession.user.id) ?? cloudSession.user)) ||
-    activeUsers.find((u) => u.id === selectedUserId) ||
-    activeUsers.find((u) => u.role === 'admin') ||
-    activeUsers[0] ||
-    DEFAULT_USER;
+  const cloudUser = cloudSession
+    ? activeUsers.find((u) => u.id === cloudSession.user.id) ?? cloudSession.user
+    : null;
+  const localUser = !neonHealth.databaseConnected && localAuthUserId
+    ? activeUsers.find((u) => u.id === localAuthUserId) ?? null
+    : null;
 
-  const setCurrentUserId = (id: string) => {
-    setSelectedUserId(id);
-    localStorage.setItem('tiffin_active_user_id', id);
-  };
+  const authenticatedUser = neonHealth.databaseConnected ? cloudUser : localUser;
+  const isAuthenticated = Boolean(authenticatedUser);
+  const currentUser = authenticatedUser ?? DEFAULT_USER;
 
   const setLanguage = async (lang: LanguageCode) => {
     await tiffinRepository.updateSettings({ language: lang });
@@ -147,27 +168,61 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setInstallPrompt(null);
   };
 
-  const signInNeon = async (identifier: string, pin: string) => {
-    const session = await loginToNeon(identifier, pin);
-    setCloudSession(session);
-    setSelectedUserId(session.user.id);
-    localStorage.setItem('tiffin_active_user_id', session.user.id);
-    await syncNow();
+  const signIn = async (identifier: string, pin: string) => {
+    const cleanId = identifier.trim().toLowerCase();
+    const cleanPin = pin.trim();
+    if (!cleanId || !cleanPin) {
+      throw new Error('Name or phone and PIN are required.');
+    }
+
+    if (neonHealth.databaseConnected) {
+      const session = await loginToNeon(identifier, pin);
+      setCloudSession(session);
+      await syncNow();
+      return;
+    }
+
+    // Local-only IndexedDB login fallback
+    const allUsers = await db.users.toArray();
+    const digits = cleanId.replace(/[^0-9]/g, '');
+    const last10 = digits.length >= 10 ? digits.slice(-10) : '';
+    const match = allUsers.find((u) => {
+      if (!u.isActive) return false;
+      if (u.name.toLowerCase() === cleanId) return true;
+      if (cleanId === 'admin' && u.role === 'admin') return true;
+      const uDigits = (u.phone || '').replace(/[^0-9]/g, '');
+      if (digits && uDigits === digits) return true;
+      if (last10 && uDigits.endsWith(last10)) return true;
+      return false;
+    });
+
+    if (!match) {
+      throw new Error('Account not found.');
+    }
+    const pins = getLocalPins();
+    const expectedPin = pins[match.id] ?? '1234';
+    if (cleanPin !== expectedPin) {
+      throw new Error('Invalid PIN.');
+    }
+    localStorage.setItem(LOCAL_AUTH_KEY, match.id);
+    setLocalAuthUserId(match.id);
   };
 
-  const signOutNeon = () => {
+  const signOut = () => {
     saveSession(null);
     setCloudSession(null);
+    localStorage.removeItem(LOCAL_AUTH_KEY);
+    setLocalAuthUserId('');
   };
 
   return (
     <AppContext.Provider
       value={{
         ready,
+        isAuthenticated,
         settings,
         users: activeUsers,
         currentUser,
-        setCurrentUserId,
         lang: settings.language,
         setLanguage,
         t: getT(settings.language),
@@ -179,8 +234,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         isSyncing,
         lastSyncedAt,
         syncError,
-        signInNeon,
-        signOutNeon,
+        signIn,
+        signOut,
         syncNow,
       }}
     >

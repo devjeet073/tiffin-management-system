@@ -46,13 +46,17 @@ export const handler: Handler = async (event) => {
         return jsonResponse(400, { error: 'Name or phone and PIN are required.' });
       }
 
+      const digits = identifier.replace(/[^0-9]/g, '');
+      const last10 = digits.length >= 10 ? digits.slice(-10) : '';
+
       const users = await sql`
         SELECT id, name, phone, role, room_id, member_id, pin_hash, is_active
         FROM users
         WHERE is_active = TRUE
           AND (
             LOWER(name) = ${identifier}
-            OR REGEXP_REPLACE(phone, '[^0-9]', '', 'g') = REGEXP_REPLACE(${identifier}, '[^0-9]', '', 'g')
+            OR (${digits} <> '' AND REGEXP_REPLACE(phone, '[^0-9]', '', 'g') = ${digits})
+            OR (${last10} <> '' AND RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = ${last10})
             OR (${identifier} = 'admin' AND role = 'admin')
           )
         LIMIT 1

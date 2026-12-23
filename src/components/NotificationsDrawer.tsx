@@ -2,6 +2,7 @@ import { Bell, CheckCheck, X } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useApp } from '../context/useApp';
 import { db } from '../db/database';
+import { useModalBackHandler } from '../hooks/useModalBackHandler';
 import { tiffinRepository } from '../repositories/tiffinRepository';
 
 export function NotificationsDrawer({
@@ -12,6 +13,7 @@ export function NotificationsDrawer({
   onClose: () => void;
 }) {
   const { currentUser, t } = useApp();
+  useModalBackHandler(open, onClose);
   const notifications =
     useLiveQuery(() => db.notifications.orderBy('createdAt').reverse().toArray(), []) ?? [];
 
@@ -33,9 +35,14 @@ export function NotificationsDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs">
-      <div className="w-full max-w-md bg-[#F7FAF7] h-full shadow-2xl flex flex-col">
-        <div className="px-4 py-3.5 border-b border-[#DCE6DD] flex items-center justify-between bg-white">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-sm"
+    >
+      <div className="w-full max-w-md glass-modal border-l border-white/75 h-full flex flex-col">
+        <div className="px-4 py-3.5 border-b border-white/60 flex items-center justify-between bg-white/40 backdrop-blur-md">
           <div className="flex items-center gap-2 font-bold text-[#191B18]">
             <Bell className="w-5 h-5 text-[#3B5E3C]" />
             <span>{t.common.notifications}</span>
@@ -74,10 +81,10 @@ export function NotificationsDrawer({
               <div
                 key={n.id}
                 onClick={() => tiffinRepository.markNotificationRead(n.id)}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition ${
+                className={`p-3.5 rounded-2xl cursor-pointer transition duration-300 ${
                   n.isRead
-                    ? 'bg-white border-[#E2EBE3] opacity-75'
-                    : 'bg-white border-[#B9D1BB] shadow-xs'
+                    ? 'glass-subcard opacity-75'
+                    : 'glass-subcard bg-white/75 border-[#94B897] shadow-sm'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">

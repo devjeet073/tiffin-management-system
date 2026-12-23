@@ -42,10 +42,15 @@ export class TiffinDatabase extends Dexie {
       recurringSchedules: 'id, roomId, mealType, isActive',
       mealEntries: 'id, roomId, mealType, mealDate, status, billId',
       mealRequests: 'id, type, mealEntryId, roomId, status',
-      bills: 'id, billNumber, roomId, frequency, status, periodStart, periodEnd',
-      payments: 'id, roomId, billId, status, paymentDate, method',
-      balanceAdjustments: 'id, roomId, billId, action, date',
+      bills: 'id, billNumber, roomId, frequency, status, periodStart, periodEnd, createdAt',
+      payments: 'id, roomId, billId, status, paymentDate, method, createdAt',
+      balanceAdjustments: 'id, roomId, billId, action, date, createdAt',
       notifications: 'id, recipientRole, recipientRoomId, isRead, createdAt',
+    });
+    this.version(2).stores({
+      bills: 'id, billNumber, roomId, frequency, status, periodStart, periodEnd, createdAt',
+      payments: 'id, roomId, billId, status, paymentDate, method, createdAt',
+      balanceAdjustments: 'id, roomId, billId, action, date, createdAt',
     });
   }
 }

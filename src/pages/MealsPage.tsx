@@ -1,20 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  CalendarClock,
   Check,
-  Clock,
-  Download,
   Edit3,
   History,
   Plus,
-  Search,
   Trash2,
-  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { StatusBadge } from '../components/StatusBadge';
 import { useApp } from '../context/useApp';
 import { db } from '../db/database';
+import { useModalBackHandler } from '../hooks/useModalBackHandler';
 import { mealLabel, unitLabel } from '../i18n/translations';
 import { tiffinRepository } from '../repositories/tiffinRepository';
 import type {
@@ -22,16 +20,23 @@ import type {
   MealEntryMode,
   MealType,
   MemberAllocation,
+  RecurringSchedule,
 } from '../types/domain';
-import { formatCurrency, formatDisplayDate, todayIso } from '../utils/dateUtils';
-import { exportRowsToCsv } from '../utils/exportUtils';
+import {
+  formatCurrency,
+  formatDisplayDate,
+  getDefaultMealTypeForTime,
+  todayIso,
+} from '../utils/dateUtils';
 
 export function MealsPage({
   initialComposerMealType,
   onClearInitialComposer,
+  onRedirectToAddRoom,
 }: {
   initialComposerMealType?: MealType | null;
   onClearInitialComposer?: () => void;
+  onRedirectToAddRoom?: () => void;
 }) {
   const { currentUser, settings, lang, t } = useApp();
   const isAdmin = currentUser.role === 'admin';
@@ -41,13 +46,28 @@ export function MealsPage({
   const members = useLiveQuery(() => db.members.toArray(), []) ?? [];
   const entries =
     useLiveQuery(() => db.mealEntries.orderBy('mealDate').reverse().toArray(), []) ?? [];
+  const requests = useLiveQuery(() => db.mealRequests.toArray(), []) ?? [];
+
+  const [pendingSchedules, setPendingSchedules] = useState<RecurringSchedule[]>([]);
+  const today = todayIso();
+
+  useEffect(() => {
+    tiffinRepository
+      .getPendingScheduleOccurrences(
+        today,
+        isAdmin ? undefined : currentUser.roomId
+      )
+      .then(setPendingSchedules);
+  }, [today, isAdmin, currentUser.roomId, entries.length]);
 
   const activeRooms = rooms.filter((r) => r.isActive);
   const [composerOpen, setComposerOpen] = useState(Boolean(initialComposerMealType));
   const [selectedRoomId, setSelectedRoomId] = useState<string>('');
-  const [mealType, setMealType] = useState<MealType>(initialComposerMealType ?? 'lunch');
+  const [mealType, setMealType] = useState<MealType>(
+    () => initialComposerMealType ?? getDefaultMealTypeForTime(settings.activeMealTypes)
+  );
   const [mealDate, setMealDate] = useState<string>(todayIso());
-  const [entryMode, setEntryMode] = useState<MealEntryMode>('detailed');
+  const [entryMode, setEntryMode] = useState<MealEntryMode>('quick');
   const [quickTotal, setQuickTotal] = useState<number>(4);
   const [allocMap, setAllocMap] = useState<Record<string, number>>({});
   const [notes, setNotes] = useState('');
@@ -55,9 +75,8 @@ export function MealsPage({
   const [subCovered, setSubCovered] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Filters matching reference 2nd screen
+  // Filters
   const [mealFilter, setMealFilter] = useState<'all' | MealType>('all');
-  const [searchQuery, setSearchQuery] = useState('');
   const [filterRoomId, setFilterRoomId] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
@@ -90,6 +109,20 @@ export function MealsPage({
   const closeComposer = () => {
     setComposerOpen(false);
     onClearInitialComposer?.();
+  };
+
+  useModalBackHandler(composerOpen && !isMember, closeComposer);
+  useModalBackHandler(Boolean(cancelTarget), () => setCancelTarget(null));
+  useModalBackHandler(Boolean(correctTarget), () => setCorrectTarget(null));
+
+  const handleOpenComposerClick = () => {
+    if (activeRooms.length === 0) {
+      onRedirectToAddRoom?.();
+      return;
+    }
+    setMealType(getDefaultMealTypeForTime(settings.activeMealTypes));
+    setEntryMode('quick');
+    setComposerOpen(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -189,89 +222,129 @@ export function MealsPage({
     return true;
   });
 
-  const approvedCount = scopedEntries.filter((e) => e.status === 'approved').length;
-  const pendingCount = scopedEntries.filter(
-    (e) =>
-      e.status === 'pending' ||
-      e.status === 'cancellation_requested' ||
-      e.status === 'correction_requested'
-  ).length;
-
   const visibleEntries = scopedEntries.filter((entry) => {
     if (mealFilter !== 'all' && entry.mealType !== mealFilter) return false;
     if (isAdmin && filterRoomId !== 'all' && entry.roomId !== filterRoomId) return false;
     if (filterStatus !== 'all' && entry.status !== filterStatus) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const roomName = roomMap.get(entry.roomId)?.name.toLowerCase() ?? '';
-      const memberStr = entry.memberAllocations.map((a) => a.memberName.toLowerCase()).join(' ');
-      if (
-        !roomName.includes(q) &&
-        !memberStr.includes(q) &&
-        !entry.notes.toLowerCase().includes(q) &&
-        !entry.mealDate.includes(q)
-      ) {
-        return false;
-      }
-    }
     return true;
   });
 
-  const handleExportMeals = () => {
-    exportRowsToCsv(
-      `tiffin-meals-${todayIso()}.csv`,
-      [
-        'Date',
-        'Room',
-        'Meal',
-        'Mode',
-        'Quantity',
-        'Unit',
-        'Unit Price',
-        'Total Amount',
-        'Status',
-        'Member Split',
-        'Notes',
-      ],
-      visibleEntries.map((e) => [
-        e.mealDate,
-        roomMap.get(e.roomId)?.name ?? '',
-        e.mealType,
-        e.entryMode,
-        e.totalQuantity,
-        e.billingUnit,
-        e.priceSnapshot,
-        e.totalAmount,
-        e.status,
-        e.memberAllocations.map((a) => `${a.memberName}:${a.quantity}`).join(' | '),
-        e.notes,
-      ])
+  const pendingRequests = isAdmin
+    ? requests.filter((r) => r.status === 'pending')
+    : [];
+
+  const confirmScheduledMeal = async (sch: RecurringSchedule) => {
+    await tiffinRepository.createMealEntry(
+      {
+        roomId: sch.roomId,
+        mealType: sch.mealType,
+        mealDate: today,
+        entryMode: sch.memberAllocations.length > 0 ? 'detailed' : 'quick',
+        totalQuantity: sch.defaultQuantity,
+        memberAllocations: sch.memberAllocations,
+        notes: 'Confirmed from recurring schedule',
+        scheduleId: sch.id,
+      },
+      currentUser
     );
   };
 
   return (
     <div className="space-y-4">
-      {/* Top 2-Stat Summary Card (matches "Your Collection" card in reference) */}
-      <section className="sage-hero-card p-4 grid grid-cols-2 divide-x divide-[#C6D8C8]">
-        <div className="flex items-center gap-3 pr-3">
-          <div className="w-10 h-10 rounded-2xl bg-white/80 text-[#3B5E3C] flex items-center justify-center shrink-0">
-            <UtensilsCrossed className="w-5 h-5" />
+      {/* Scheduled Occurrences to Confirm Today */}
+      {!isMember && pendingSchedules.length > 0 && (
+        <section className="soft-card stagger-card p-4 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#191B18]">
+            <CalendarClock className="w-4 h-4 text-[#3B5E3C]" />
+            <span>{t.dashboard.expectedSchedules}</span>
           </div>
-          <div>
-            <p className="text-xl font-extrabold text-[#191B18] leading-none">{approvedCount}</p>
-            <p className="text-xs font-medium text-[#4E6450] mt-1">Approved Meals</p>
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            {pendingSchedules.map((sch) => {
+              const room = roomMap.get(sch.roomId);
+              return (
+                <div
+                  key={sch.id}
+                  className="flex items-center justify-between gap-3 p-3 rounded-2xl glass-subcard"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-[#191B18]">
+                      {room?.name} • {mealLabel(sch.mealType, lang)}
+                    </p>
+                    <p className="text-xs text-[#5E6E60]">
+                      Expected: {sch.defaultQuantity} {unitLabel(settings.billingUnit, lang)}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => confirmScheduledMeal(sch)}
+                    className="px-3.5 py-1.5 rounded-full glass-btn-sage text-xs font-semibold shrink-0"
+                  >
+                    {t.dashboard.confirmDelivered}
+                  </button>
+                </div>
+              );
+            })}
           </div>
-        </div>
-        <div className="flex items-center gap-3 pl-4">
-          <div className="w-10 h-10 rounded-2xl bg-white/80 text-amber-600 flex items-center justify-center shrink-0">
-            <Clock className="w-5 h-5" />
+        </section>
+      )}
+
+      {/* Admin Pending Cancellation / Correction Requests */}
+      {isAdmin && pendingRequests.length > 0 && (
+        <section className="soft-card stagger-card p-4 space-y-2.5">
+          <h3 className="font-bold text-sm text-[#191B18]">
+            Pending Cancellation &amp; Correction Requests ({pendingRequests.length})
+          </h3>
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            {pendingRequests.map((req) => (
+              <div
+                key={req.id}
+                className="p-3 rounded-2xl glass-subcard space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-[#191B18]">
+                      {roomMap.get(req.roomId)?.name} •{' '}
+                      {req.type === 'cancellation'
+                        ? 'Cancellation Request'
+                        : 'Correction Request'}
+                    </p>
+                    <p className="text-xs text-[#5E6E60]">
+                      {req.type === 'correction'
+                        ? `Qty: ${req.originalTotalQuantity} → ${req.requestedTotalQuantity} • `
+                        : `Original Qty: ${req.originalTotalQuantity} • `}
+                      {req.reason}
+                    </p>
+                  </div>
+                  <StatusBadge
+                    status={
+                      req.type === 'cancellation'
+                        ? 'cancellation_requested'
+                        : 'correction_requested'
+                    }
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() =>
+                      tiffinRepository.reviewMealRequest(req.id, 'approved', currentUser)
+                    }
+                    className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-full glass-btn-sage text-xs font-semibold"
+                  >
+                    <Check className="w-3.5 h-3.5" /> {t.common.approve}
+                  </button>
+                  <button
+                    onClick={() =>
+                      tiffinRepository.reviewMealRequest(req.id, 'rejected', currentUser)
+                    }
+                    className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-full bg-rose-50/80 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100"
+                  >
+                    <X className="w-3.5 h-3.5" /> {t.common.reject}
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
-          <div>
-            <p className="text-xl font-extrabold text-[#191B18] leading-none">{pendingCount}</p>
-            <p className="text-xs font-medium text-[#4E6450] mt-1">Pending Review</p>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Filter Pills Row (All | Breakfast | Lunch | Dinner) */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -281,10 +354,10 @@ export function MealsPage({
             <button
               key={item}
               onClick={() => setMealFilter(item)}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold shrink-0 transition duration-300 ${
                 active
-                  ? 'bg-[#3B5E3C] text-white shadow-xs'
-                  : 'bg-white text-[#526054] border border-[#DCE6DD] hover:bg-[#F7FAF7]'
+                  ? 'glass-btn-sage'
+                  : 'glass-pill text-[#4D5C4F] hover:bg-white/80'
               }`}
             >
               {item === 'all' ? 'All' : mealLabel(item, lang)}
@@ -293,23 +366,13 @@ export function MealsPage({
         })}
       </div>
 
-      {/* Search + Secondary Filters */}
+      {/* Secondary Filters */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[180px]">
-          <Search className="w-4 h-4 text-[#6C7B6E] absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search room, member, date..."
-            className="w-full rounded-full bg-white border border-[#DCE6DD] pl-9 pr-4 py-2 text-xs text-[#191B18] placeholder:text-[#7D8C7F]"
-          />
-        </div>
         {isAdmin && (
           <select
             value={filterRoomId}
             onChange={(e) => setFilterRoomId(e.target.value)}
-            className="rounded-full bg-white border border-[#DCE6DD] px-3 py-2 text-xs font-medium text-[#191B18]"
+            className="rounded-full glass-input px-3 py-2 text-xs font-medium text-[#191B18]"
           >
             <option value="all">All Rooms</option>
             {rooms.map((r) => (
@@ -322,7 +385,7 @@ export function MealsPage({
         <select
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
-          className="rounded-full bg-white border border-[#DCE6DD] px-3 py-2 text-xs font-medium text-[#191B18]"
+          className="rounded-full glass-input px-3 py-2 text-xs font-medium text-[#191B18]"
         >
           <option value="all">All Status</option>
           <option value="pending">Pending</option>
@@ -333,30 +396,20 @@ export function MealsPage({
         </select>
       </div>
 
-      {/* Header Row with + Add Meal Black Pill */}
+      {/* Header Row with + Log Meal Pill */}
       <div className="flex items-center justify-between pt-1">
         <h2 className="text-base font-bold text-[#191B18]">
           All Meal Entries ({visibleEntries.length})
         </h2>
-        <div className="flex items-center gap-2">
+        {!isMember && (
           <button
-            onClick={handleExportMeals}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white border border-[#DCE6DD] text-xs font-semibold text-[#3B5E3C] hover:bg-[#F7FAF7]"
+            onClick={handleOpenComposerClick}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full glass-btn-dark text-xs font-semibold"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t.common.exportExcel}</span>
-            <span className="sm:hidden">CSV</span>
+            <Plus className="w-3.5 h-3.5" />
+            {t.dashboard.quickAddMeal}
           </button>
-          {!isMember && (
-            <button
-              onClick={() => setComposerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#191B18] text-white text-xs font-semibold hover:bg-[#2E322D] shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {t.dashboard.quickAddMeal}
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Meal Cards List */}
@@ -371,7 +424,7 @@ export function MealsPage({
               : null;
 
             return (
-              <div key={entry.id} className="soft-card p-4 space-y-2.5">
+              <div key={entry.id} className="soft-card stagger-card p-4 space-y-2.5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -489,10 +542,15 @@ export function MealsPage({
 
       {/* Add Meal Modal / Sheet */}
       {composerOpen && !isMember && (
-        <div className="fixed inset-0 z-50 bg-[#191B18]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeComposer();
+          }}
+          className="fixed inset-0 z-50 bg-[#191B18]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
           <form
             onSubmit={handleSubmit}
-            className="bg-white w-full sm:max-w-lg rounded-t-[28px] sm:rounded-[28px] p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+            className="glass-modal w-full sm:max-w-lg rounded-t-[28px] sm:rounded-[28px] p-5 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-[#191B18]">{t.mealForm.title}</h3>
@@ -506,8 +564,22 @@ export function MealsPage({
             </div>
 
             {activeRooms.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-[#F4F8F4] border border-[#DCE6DD] text-xs text-[#4E6450]">
-                No active rooms yet. Please add a room first in the <strong>Rooms</strong> tab before logging meals.
+              <div className="p-4 rounded-2xl bg-[#F4F8F4] border border-[#DCE6DD] text-xs text-[#4E6450] space-y-3">
+                <p>
+                  No active rooms yet. Please add a room first in the <strong>Rooms</strong> tab before logging meals.
+                </p>
+                {onRedirectToAddRoom && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeComposer();
+                      setTimeout(() => onRedirectToAddRoom(), 50);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#3B5E3C] text-white text-xs font-semibold"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> {t.rooms.addRoom}
+                  </button>
+                )}
               </div>
             ) : (
               <>
@@ -668,7 +740,7 @@ export function MealsPage({
 
             <button
               type="submit"
-              className="w-full py-3 rounded-full bg-[#191B18] text-white font-semibold text-sm hover:bg-[#2E322D]"
+              className="w-full py-3 rounded-full glass-btn-dark font-semibold text-sm"
             >
               {isAdmin ? 'Save & Auto-Approve' : 'Submit for Aunty Approval'}
             </button>
@@ -680,10 +752,15 @@ export function MealsPage({
 
       {/* Cancellation Modal */}
       {cancelTarget && (
-        <div className="fixed inset-0 z-50 bg-[#191B18]/50 flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCancelTarget(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <form
             onSubmit={submitCancellation}
-            className="bg-white rounded-[24px] max-w-md w-full p-5 space-y-4 shadow-xl"
+            className="glass-modal rounded-[24px] max-w-md w-full p-5 space-y-4"
           >
             <h4 className="font-bold text-[#191B18]">{t.mealForm.requestCancel}</h4>
             <p className="text-xs text-[#5E6E60]">
@@ -719,10 +796,15 @@ export function MealsPage({
 
       {/* Correction Modal */}
       {correctTarget && (
-        <div className="fixed inset-0 z-50 bg-[#191B18]/50 flex items-center justify-center p-4">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCorrectTarget(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <form
             onSubmit={submitCorrection}
-            className="bg-white rounded-[24px] max-w-md w-full p-5 space-y-4 shadow-xl"
+            className="glass-modal rounded-[24px] max-w-md w-full p-5 space-y-4"
           >
             <h4 className="font-bold text-[#191B18]">{t.mealForm.requestCorrect}</h4>
             <p className="text-xs text-[#5E6E60]">
