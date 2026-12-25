@@ -5,6 +5,7 @@ import { useApp } from '../context/useApp';
 import { useHold } from '../hooks/useHold';
 import type { getT } from '../i18n/translations';
 import {
+  daysOfBill,
   loadCalendarBills,
   loadMealCalendar,
   sumDays,
@@ -15,6 +16,7 @@ import type { LanguageCode, MealType } from '../types/domain';
 import { monthDates, monthGrid, stepDate, weekDates, type CalendarView } from '../utils/calendar';
 import { formatCurrency, formatDisplayDate, formatMonth } from '../utils/dateUtils';
 import { Bi } from './Bi';
+import { BillBorders } from './BillBorders';
 import { MealPrice } from './MealPrice';
 
 const VIEWS: CalendarView[] = ['day', 'week', 'month'];
@@ -221,6 +223,18 @@ function MonthView({
   const { settings, t } = useApp();
   const label = useDayLabel(meals);
   const grid = monthGrid(date, settings.weekStartDay);
+  // A day goes to its newest bill. While one is held, all its days show, also of other months.
+  const billOfDay = new Map<string, CalendarBill>();
+  for (const bill of heldBill ? [heldBill] : bills) {
+    const days = heldBill ? grid : grid.filter((day) => day.slice(0, 7) === date.slice(0, 7));
+    for (const day of daysOfBill(bill, meals, days)) {
+      const other = billOfDay.get(day);
+      if (!other || (!other.meals.has(day) && bill.meals.has(day))) billOfDay.set(day, bill);
+    }
+  }
+  const borders = [...new Set(billOfDay.values())].map(
+    (bill) => new Set(grid.flatMap((day, i) => (billOfDay.get(day) === bill ? [i] : [])))
+  );
   return (
     <div className="flex-1 flex flex-col gap-px bg-line border border-line rounded-[20px] overflow-hidden">
       <div className="grid grid-cols-7 bg-turmeric text-terracotta-dark">
@@ -233,26 +247,25 @@ function MonthView({
           </div>
         ))}
       </div>
-      <div className="flex-1 grid grid-cols-7 auto-rows-[minmax(4rem,1fr)] gap-px">
+      <div className="relative flex-1 grid grid-cols-7 auto-rows-[minmax(4rem,1fr)] gap-px">
         {grid.map((day) => {
           const isInside = day.slice(0, 7) === date.slice(0, 7);
-          const bill = bills.find((b) => b.meals.has(day));
-          const isHeld = heldBill?.meals.has(day);
+          const bill = billOfDay.get(day);
+          const isHeld = heldBill && bill;
           const look = heldBill && !isHeld ? 'blur-[3px] opacity-40' : '';
           const price = isHeld
-            ? priceOf(heldBill!.meals, day)
+            ? priceOf(heldBill.meals, day)
             : isInside && priceOf(meals, day);
           return (
             <button
               key={day}
               type="button"
-              aria-label={bill ? `${label(day)}, ${t.simple.inBill}` : label(day)}
+              aria-label={bill?.meals.has(day) ? `${label(day)}, ${t.simple.inBill}` : label(day)}
               aria-current={day === today ? 'date' : undefined}
+              data-bill={bill?.id}
               onPointerDown={bill && ((e) => onPress(e, bill))}
               onClick={() => onOpen(day)}
               className={`min-w-0 pt-1 flex flex-col items-center gap-0.5 transition-[filter,opacity] duration-300 focus-visible:-outline-offset-3 ${look} ${
-                bill && (isInside || isHeld) ? 'bill-day' : ''
-              } ${
                 day === date ? 'bg-turmeric' : isInside ? 'bg-white' : 'bg-cream'
               }`}
             >
@@ -277,6 +290,7 @@ function MonthView({
             </button>
           );
         })}
+        <BillBorders bills={borders} rows={grid.length / 7} />
       </div>
     </div>
   );

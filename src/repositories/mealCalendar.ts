@@ -34,6 +34,18 @@ export interface CalendarBill {
   meals: MealsByDate;
 }
 
+/**
+ * The days to draw as one bill, out of a row of days. A day without any meal between two days of
+ * the bill belongs to it, but not a day whose meals are not on this bill.
+ */
+export function daysOfBill(bill: CalendarBill, meals: MealsByDate, dates: string[]): Set<string> {
+  const billed = [...bill.meals.keys()].sort();
+  const [first, last] = [billed[0], billed[billed.length - 1]];
+  return new Set(
+    dates.filter((d) => bill.meals.has(d) || (d > first && d < last && !meals.has(d)))
+  );
+}
+
 /** The finished bills that these meals are on, newest first */
 export async function loadCalendarBills(
   user: UserAccount,

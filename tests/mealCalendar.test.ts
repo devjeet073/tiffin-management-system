@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, expect, it } from 'vitest';
 import { db } from '../src/db/database';
 import { loadMoney, makeBill } from '../src/repositories/moneySheet';
-import { loadCalendarBills, loadMealCalendar, sumDays } from '../src/repositories/mealCalendar';
+import { daysOfBill, loadCalendarBills, loadMealCalendar, sumDays } from '../src/repositories/mealCalendar';
 import { tiffinRepository as repo } from '../src/repositories/tiffinRepository';
 import type { UserAccount } from '../src/types/domain';
 import { monthDates, monthGrid, stepDate, weekDates } from '../src/utils/calendar';
@@ -70,6 +70,16 @@ it('knows the days and prices of each finished bill', async () => {
   expect(await shown(user('customer', '102'))).toEqual([]);
   await db.bills.update(second, { status: 'draft' });
   expect(await shown()).toHaveLength(1);
+});
+
+it('takes empty days into a bill, but not days with other meals', async () => {
+  await addMeal('101', '2026-01-05', 1);
+  await addMeal('101', '2026-01-08', 1);
+  await makeBill('101', (await loadMoney()).find((m) => m.room.id === '101')!.bill!, user('admin'));
+  await addMeal('101', '2026-01-06', 1);
+  const meals = await loadMealCalendar(customer);
+  const [bill] = await loadCalendarBills(customer, meals);
+  expect([...daysOfBill(bill, meals, month)]).toEqual(['2026-01-05', '2026-01-07', '2026-01-08']);
 });
 
 it('covers a month in whole weeks from the chosen first day', () => {

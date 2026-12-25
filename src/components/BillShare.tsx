@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, MessageCircle } from 'lucide-react';
 import { useApp } from '../context/useApp';
-import { useAction } from '../hooks/useAction';
 import { loadReceipt } from '../repositories/billReceipt';
 import { drawBill } from '../utils/billImage';
 import { roomPerson } from '../utils/roomUtils';
@@ -11,11 +10,16 @@ import { Bi } from './Bi';
 import { FailedNotice } from './Notice';
 import { Sheet } from './Sheet';
 
+const NO_ANSWER_MS = 2500;
+const QUICK_MS = 700;
+
 /** The bill as a picture, with the button that hands it to WhatsApp */
 export function BillShare({ billId }: { billId: string }) {
   const { settings, lang, t } = useApp();
-  const { run, isBusy, hasFailed } = useAction();
   const [picture, setPicture] = useState<{ file: File; url: string } | null>(null);
+  /** Why the share screen did not open */
+  const [problem, setProblem] = useState<string | null>(null);
+  const [isSaved, setIsSaved] = useState(false);
   const [cannotDraw, setCannotDraw] = useState(false);
   const bill = useLiveQuery(() => loadReceipt(billId), [billId]);
 
@@ -60,20 +64,47 @@ export function BillShare({ billId }: { billId: string }) {
   if (cannotDraw) return <FailedNotice textKey="billPictureFailed" />;
   const canShare = Boolean(picture && navigator.canShare?.({ files: [picture.file] }));
 
+  const save = () => {
+    if (!picture) return;
+    const link = document.createElement('a');
+    link.href = picture.url;
+    link.download = picture.file.name;
+    // Some phones ignore a link that is not on the page
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setProblem(null);
+    setIsSaved(true);
+  };
+
+  // The button stays usable while a share is open: some phones never report that it was closed
   const send = async () => {
     if (!picture) return;
-    if (!canShare) {
-      const link = document.createElement('a');
-      link.href = picture.url;
-      link.download = picture.file.name;
-      link.click();
-      return;
-    }
+    setProblem(null);
+    setIsSaved(false);
+    const startedAt = performance.now();
+    let hasOpened = false;
+    const markOpened = () => {
+      hasOpened = true;
+    };
+    window.addEventListener('blur', markOpened, { once: true });
+    document.addEventListener('visibilitychange', markOpened, { once: true });
+    const timer = window.setTimeout(() => {
+      if (!hasOpened) setProblem('no answer');
+    }, NO_ANSWER_MS);
     try {
       await navigator.share({ files: [picture.file] });
+      setProblem(null);
     } catch (err) {
-      // Closing the share screen is not a failure
-      if ((err as Error).name !== 'AbortError') throw err;
+      const { name } = err as Error;
+      // Nobody closes the share screen this fast: the phone did not open it
+      const wasClosed = name === 'AbortError' && performance.now() - startedAt > QUICK_MS;
+      if (!wasClosed) console.error('Could not share the bill', err);
+      setProblem(wasClosed ? null : name);
+    } finally {
+      window.clearTimeout(timer);
+      window.removeEventListener('blur', markOpened);
+      document.removeEventListener('visibilitychange', markOpened);
     }
   };
 
@@ -89,22 +120,35 @@ export function BillShare({ billId }: { billId: string }) {
         <div className="h-80 rounded-2xl bg-turmeric animate-pulse" />
       )}
       <div className="sticky bottom-0 -mx-5 -mb-5 px-5 pt-3 pb-5 bg-cream border-t border-line space-y-2">
-        {hasFailed && <FailedNotice textKey="billPictureFailed" />}
+        {problem && (
+          <div>
+            <FailedNotice textKey="shareNotOpened" />
+            {/* For whoever helps Masi */}
+            <p className="text-xs text-soft-ink">({problem})</p>
+          </div>
+        )}
+        {(canShare || !picture) && (
+          <ActionButton
+            look="whatsapp"
+            disabled={!picture}
+            icon={<MessageCircle className="w-6 h-6 shrink-0" aria-hidden="true" />}
+            text={(x) => x.simple.sendWhatsapp}
+            onClick={() => void send()}
+          />
+        )}
         <ActionButton
-          look="whatsapp"
-          disabled={!picture || isBusy}
-          icon={
-            canShare || !picture ? (
-              <MessageCircle className="w-6 h-6 shrink-0" aria-hidden="true" />
-            ) : (
-              <Download className="w-6 h-6 shrink-0" aria-hidden="true" />
-            )
-          }
-          text={(x) => (canShare || !picture ? x.simple.sendWhatsapp : x.simple.saveBillPicture)}
-          onClick={() => void run(send)}
+          look={canShare || !picture ? 'light' : 'whatsapp'}
+          disabled={!picture}
+          icon={<Download className="w-6 h-6 shrink-0" aria-hidden="true" />}
+          text={(x) => x.simple.saveBillPicture}
+          onClick={save}
         />
-        <p className="text-base text-soft-ink text-center">
-          {canShare || !picture ? t.simple.sendWhatsappHelp : t.simple.saveBillPictureHelp}
+        <p aria-live="polite" className="text-base text-soft-ink text-center">
+          {isSaved
+            ? t.simple.pictureSaved
+            : canShare || !picture
+              ? t.simple.sendWhatsappHelp
+              : t.simple.saveBillPictureHelp}
         </p>
       </div>
     </>
