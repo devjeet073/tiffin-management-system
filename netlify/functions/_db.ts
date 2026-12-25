@@ -161,6 +161,7 @@ export async function ensureSchema(): Promise<void> {
   `;
 
   await sql`ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS bhakri_price NUMERIC(10, 2) NOT NULL DEFAULT 25`;
+  await sql`ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS meal_reminders JSONB NOT NULL DEFAULT '{}'::jsonb`;
   await sql`ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS tiffin_price NUMERIC(10, 2) NOT NULL DEFAULT 85`;
 
   await sql`
@@ -405,6 +406,38 @@ export async function ensureSchema(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       deleted_at TIMESTAMPTZ
+    )
+  `;
+
+  // Messages from before push existed count as already sent; new ones start empty
+  await sql`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS pushed_at TIMESTAMPTZ DEFAULT NOW()`;
+  await sql`ALTER TABLE notifications ALTER COLUMN pushed_at DROP DEFAULT`;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS meal_reminders_sent (
+      meal_date TEXT NOT NULL,
+      meal_type TEXT NOT NULL,
+      remind_at TEXT NOT NULL,
+      PRIMARY KEY (meal_date, meal_type, remind_at)
+    )
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS push_keys (
+      id TEXT PRIMARY KEY,
+      public_key TEXT NOT NULL,
+      private_key TEXT NOT NULL
+    )
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS push_phones (
+      endpoint TEXT PRIMARY KEY,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      lang TEXT NOT NULL DEFAULT 'gu',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `;
 

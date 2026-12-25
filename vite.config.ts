@@ -61,8 +61,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Only shown by the browser while installing
-        globIgnores: ['**/screenshot-*.png'],
+        // Screenshots are only shown while installing; push-sw.js is part of the worker itself
+        globIgnores: ['**/screenshot-*.png', 'push-sw.js'],
+        importScripts: ['push-sw.js'],
         // API answers are private and must always be fresh, so they are never cached
         navigateFallbackDenylist: [/^\/api\//],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest,woff2}'],

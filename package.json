@@ -18,7 +18,8 @@
     "gsap": "^3.15.1",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
@@ -27,6 +28,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "^6.3.1",
     "fake-indexeddb": "^6.2.9",
     "oxlint": "^1.98.0",

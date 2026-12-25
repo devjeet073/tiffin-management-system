@@ -1,4 +1,5 @@
 import {
+  AlarmClock,
   Bell,
   CalendarClock,
   DownloadCloud,
@@ -16,6 +17,8 @@ import { useState } from 'react';
 import { IosInstallSteps } from '../components/AppNotices';
 import { Bi } from '../components/Bi';
 import { MenuGroup, MenuItem } from '../components/Menu';
+import { ReminderSheet } from '../components/ReminderSheet';
+import { PushMenuItem } from '../components/PushSwitch';
 import { useApp } from '../context/useApp';
 import { isInstalled, isIos } from '../pwa';
 import type { SetupSection } from './SetupPage';
@@ -49,6 +52,7 @@ export function MorePage({
     triggerInstall,
   } = useApp();
   const [showSteps, setShowSteps] = useState(false);
+  const [showReminders, setShowReminders] = useState(false);
 
   return (
     <div className="space-y-4">
@@ -73,6 +77,14 @@ export function MorePage({
             </span>
           )}
         </MenuItem>
+        <PushMenuItem />
+        {cloudSession && (
+          <MenuItem
+            icon={AlarmClock}
+            text={(x) => x.simple.reminder}
+            onClick={() => setShowReminders(true)}
+          />
+        )}
       </MenuGroup>
 
       <MenuGroup>
@@ -110,6 +122,7 @@ export function MorePage({
         )}
         <MenuItem icon={LogOut} text={(x) => x.simple.signOut} onClick={() => void signOut()} />
       </MenuGroup>
+      {showReminders && <ReminderSheet onClose={() => setShowReminders(false)} />}
       {showSteps && <IosInstallSteps onClose={() => setShowSteps(false)} />}
     </div>
   );

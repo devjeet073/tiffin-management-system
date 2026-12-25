@@ -53,6 +53,9 @@ export interface BaseEntity {
   syncStatus?: 'local' | 'synced';
 }
 
+/** When to remind Masi of a meal that is not written yet, as HH:mm. Null means never. */
+export type MealReminders = Partial<Record<MealType, string | null>>;
+
 export interface AppSettings extends BaseEntity {
   businessName: string;
   adminName: string;
@@ -64,6 +67,7 @@ export interface AppSettings extends BaseEntity {
   weekStartDay: number; // 0 = Sunday, 1 = Monday, ... 6 = Saturday
   language: LanguageCode;
   activeMealTypes: MealType[];
+  mealReminders?: MealReminders;
   currencySymbol: string;
 }
 

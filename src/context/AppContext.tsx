@@ -17,6 +17,7 @@ import {
   setUserPinInNeon,
   syncWithNeon,
 } from '../services/syncService';
+import { turnPushOff } from '../push';
 import type { AppSettings, LanguageCode, UserAccount } from '../types/domain';
 import { minPinLength, pinProblem } from '../utils/pinRules';
 import { AppContext } from './useApp';
@@ -276,6 +277,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ) {
         return;
       }
+      await turnPushOff().catch((err) => console.error('Could not switch off push', err));
       saveSession(null);
       await eraseLocalData();
     }

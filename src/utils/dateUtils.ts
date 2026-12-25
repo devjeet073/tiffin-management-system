@@ -83,6 +83,16 @@ export function formatDisplayDate(dateIso: string, lang: 'en' | 'gu' = 'en'): st
   });
 }
 
+/** Weekday, day and month, for buttons: "Thu, 24 Dec" */
+export function formatShortDate(dateIso: string, lang: 'en' | 'gu'): string {
+  const [y, m, d] = dateIso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(lang === 'gu' ? 'gu-IN' : 'en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
 export function formatCurrency(amount: number, symbol = '₹'): string {
   const abs = Math.abs(amount);
   const formatted = abs.toLocaleString('en-IN', {

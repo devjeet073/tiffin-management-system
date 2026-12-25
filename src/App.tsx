@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ChevronLeft,
@@ -17,6 +17,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { ProfileModal } from './components/ProfileModal';
+import { PushNotice } from './components/PushSwitch';
 import { AppProvider } from './context/AppContext';
 import { useApp } from './context/useApp';
 import { db } from './db/database';
@@ -31,7 +32,10 @@ import { MorePage } from './pages/MorePage';
 import { RoomsPage } from './pages/RoomsPage';
 import { SetupPage, type SetupSection } from './pages/SetupPage';
 import { TodayPage, type LeaveGuard } from './pages/TodayPage';
+import { refreshPush } from './push';
 import { keepDataOnPhone } from './pwa';
+import type { MealType } from './types/domain';
+import { todayIso } from './utils/dateUtils';
 
 type ViewKey = 'home' | 'today' | 'money' | 'more' | 'rooms' | 'meals' | 'billing' | 'settings';
 
@@ -73,6 +77,26 @@ function AppShell() {
   return <MainScreen key={currentUser.id} />;
 }
 
+interface RequestedMeal {
+  mealType: MealType;
+  date: string;
+}
+
+/** The meal a tapped reminder is about. The values come from outside, so they are checked. */
+function readMeal(mealType: unknown, date: unknown): RequestedMeal | undefined {
+  const isMeal = mealType === 'breakfast' || mealType === 'lunch' || mealType === 'dinner';
+  const isDate = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= todayIso();
+  return isMeal && isDate ? { mealType, date } : undefined;
+}
+
+/** What a tapped notification asks for, or the first page */
+function readRequest(isAdmin: boolean): { view: ViewKey; meal?: RequestedMeal } {
+  if (!isAdmin) return { view: 'home' };
+  const query = new URLSearchParams(window.location.search);
+  if (query.get('view') === 'money') return { view: 'money' };
+  return { view: 'today', meal: readMeal(query.get('mealType'), query.get('date')) };
+}
+
 function MainScreen() {
   const {
     settings,
@@ -81,11 +105,16 @@ function MainScreen() {
     setLanguage,
     t,
     isOnline,
+    cloudSession,
+    syncNow,
   } = useApp();
   const isAdmin = currentUser.role === 'admin';
   const nav = isAdmin ? ADMIN_NAV : CUSTOMER_NAV;
 
-  const [view, setView] = useState<ViewKey>(isAdmin ? 'today' : 'home');
+  const [request] = useState(() => readRequest(isAdmin));
+  const [view, setView] = useState<ViewKey>(request.view);
+  /** A new id opens the Today page afresh on that meal */
+  const [reminder, setReminder] = useState({ id: 0, meal: request.meal });
   const [mealFocus, setMealFocus] = useState<MealFocus | null>(null);
   const [billRoomId, setBillRoomId] = useState('');
   const [setupSection, setSetupSection] = useState<SetupSection | undefined>();
@@ -112,7 +141,8 @@ function MainScreen() {
   }, []);
 
   useEffect(() => {
-    window.history.replaceState({ tiffinView: viewRef.current }, '');
+    // Without ?view=, so a reload does not jump back to it
+    window.history.replaceState({ tiffinView: viewRef.current }, '', window.location.pathname);
     const onPopState = (e: PopStateEvent) => {
       if (hasOpenModal()) return;
       const next = e.state?.tiffinView as ViewKey | undefined;
@@ -134,11 +164,47 @@ function MainScreen() {
   const goTo = (next: ViewKey) => {
     if (next === viewRef.current) return;
     const go = () => {
+      setReminder((prev) => ({ ...prev, meal: undefined }));
       window.history.pushState({ tiffinView: next }, '');
       showView(next);
     };
     if (!leaveGuardRef.current?.(go)) go();
   };
+
+  const openReminder = (meal: RequestedMeal) => {
+    const open = () => {
+      setReminder((prev) => ({ id: prev.id + 1, meal }));
+      if (viewRef.current === 'today') return;
+      window.history.pushState({ tiffinView: 'today' }, '');
+      showView('today');
+    };
+    if (!leaveGuardRef.current?.(open)) open();
+  };
+
+  // Messages from the service worker: news arrived, or a notification was tapped
+  const onWorkerMessage = useEffectEvent((e: MessageEvent) => {
+    if (e.data?.type === 'tiffin-sync') void syncNow();
+    if (e.data?.type === 'tiffin-open') {
+      void syncNow();
+      if (!isAdmin) return;
+      const meal = readMeal(e.data.mealType, e.data.date);
+      if (e.data.view === 'money') goTo('money');
+      else if (e.data.view === 'today' && meal) openReminder(meal);
+      else if (e.data.view === 'today') goTo('today');
+    }
+  });
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const listener = (e: MessageEvent) => onWorkerMessage(e);
+    navigator.serviceWorker.addEventListener('message', listener);
+    return () => navigator.serviceWorker.removeEventListener('message', listener);
+  }, []);
+
+  const isCloud = Boolean(cloudSession);
+  useEffect(() => {
+    if (!isCloud) return;
+    refreshPush(lang).catch((err) => console.error('Could not check notifications', err));
+  }, [isCloud, lang]);
 
   const openMeals = (focus: MealFocus | null) => {
     setMealFocus(focus);
@@ -218,7 +284,7 @@ function MainScreen() {
       >
         <div className="space-y-3 mb-3 empty:hidden print:hidden">
           <UpdateNotice />
-          {!isSubPage && <InstallNotice />}
+          {!isSubPage && <InstallNotice otherwise={<PushNotice />} />}
         </div>
         <ErrorBoundary key={view}>
           {view === 'home' && (
@@ -230,6 +296,8 @@ function MainScreen() {
           )}
           {view === 'today' && (
             <TodayPage
+              key={reminder.id}
+              start={reminder.meal}
               setLeaveGuard={setLeaveGuard}
               onAddRoom={openAddRoom}
               onOpenMeal={openMeals}

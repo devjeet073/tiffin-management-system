@@ -21,6 +21,7 @@ import { MenuGroup, MenuItem } from '../components/Menu';
 import { MistakeSheet } from '../components/MistakeSheet';
 import { DoneNotice, type SimpleTextKey } from '../components/Notice';
 import { PaymentForm } from '../components/PaymentForm';
+import { PushMenuItem } from '../components/PushSwitch';
 import { Sheet } from '../components/Sheet';
 import { useApp } from '../context/useApp';
 import { useToday } from '../hooks/useToday';
@@ -106,6 +107,7 @@ export function CustomerPage({
             </span>
           )}
         </MenuItem>
+        <PushMenuItem />
         <MenuItem icon={UserRound} text={(x) => x.simple.profile} onClick={onOpenProfile} />
         <MenuItem
           icon={Languages}

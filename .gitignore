@@ -6,3 +6,6 @@ dist
 .env.*.local
 *.local
 .DS_Store
+
+# Saved copies of real records
+backups/

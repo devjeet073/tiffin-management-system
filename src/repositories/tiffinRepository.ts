@@ -87,14 +87,18 @@ async function emitNotification(
     ...input,
     isRead: false,
   });
+}
 
-  if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-    try {
-      new Notification(input.title, { body: input.message });
-    } catch {
-      // Ignore browser notification errors in restricted environments
-    }
-  }
+/** Tells the customer about a finished bill. Unfinished ones are Masi's own business. */
+async function announceBill(bill: Bill, room: Room): Promise<void> {
+  await emitNotification({
+    recipientRole: 'customer',
+    recipientRoomId: room.id,
+    eventType: 'bill_generated',
+    title: `New Bill ${bill.billNumber}`,
+    message: `${room.name}: bill (${bill.periodStart} to ${bill.periodEnd}) total ₹${bill.totalPayable}.`,
+    relatedId: bill.id,
+  });
 }
 
 function notifyDataChanged(): void {
@@ -1242,22 +1246,16 @@ const rawRepository = {
       }
     );
 
-    await emitNotification({
-      recipientRole: 'customer',
-      recipientRoomId: room.id,
-      eventType: 'bill_generated',
-      title: `New Bill ${bill.billNumber}`,
-      message: `${room.name}: bill (${input.periodStart} to ${input.periodEnd}) total ₹${bill.totalPayable}.`,
-      relatedId: bill.id,
-    });
-
+    if (bill.status !== 'draft') await announceBill(bill, room);
     return bill;
   },
 
   async finalizeDraftBill(billId: string, actor: UserAccount): Promise<void> {
-    await db.transaction('rw', db.bills, db.rooms, db.mealEntries, async () => {
-      await finalizeBill(billId, actor.id);
-    });
+    const bill = await db.transaction('rw', db.bills, db.rooms, db.mealEntries, () =>
+      finalizeBill(billId, actor.id)
+    );
+    const room = await db.rooms.get(bill.roomId);
+    if (room) await announceBill(bill, room);
   },
 
   // --- Payments & Outstanding Balance ---

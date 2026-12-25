@@ -28,12 +28,6 @@ export function NotificationsDrawer({
     );
   });
 
-  const enableBrowserPush = async () => {
-    if ('Notification' in window) {
-      await Notification.requestPermission();
-    }
-  };
-
   return (
     <div
       onClick={(e) => {
@@ -48,14 +42,6 @@ export function NotificationsDrawer({
             <span>{t.common.notifications}</span>
           </div>
           <div className="flex items-center gap-2">
-            {'Notification' in window && Notification.permission === 'default' && (
-              <button
-                onClick={enableBrowserPush}
-                className="text-xs px-2 py-1 rounded-md bg-amber-100 text-amber-700 font-medium hover:bg-amber-200"
-              >
-                Enable Push
-              </button>
-            )}
             <button
               onClick={() => tiffinRepository.markAllNotificationsRead()}
               className="text-xs text-slate-600 hover:text-terracotta flex items-center gap-1"

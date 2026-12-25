@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { DownloadCloud, RefreshCw, X } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { appUpdate, isInstalled, isIos } from '../pwa';
@@ -24,14 +24,15 @@ export function UpdateNotice() {
   );
 }
 
-/** Offers to put the app on the home screen, until it is installed or the offer is closed. */
-export function InstallNotice() {
+/** Offers to put the app on the home screen, until it is installed or the offer is closed.
+ * Shows `otherwise` when there is nothing to offer, so the page never starts with two offers. */
+export function InstallNotice({ otherwise = null }: { otherwise?: ReactNode }) {
   const { canInstall, triggerInstall, t } = useApp();
   const [isHidden, setIsHidden] = useState(
     () => isInstalled() || localStorage.getItem(HIDE_INSTALL_KEY) === '1'
   );
   const [showSteps, setShowSteps] = useState(false);
-  if (isHidden || !(canInstall || isIos())) return null;
+  if (isHidden || !(canInstall || isIos())) return otherwise;
 
   return (
     <div className="soft-card p-2 pl-4 flex items-center gap-2">

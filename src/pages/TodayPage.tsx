@@ -30,6 +30,7 @@ import type { BillingUnit, MealType } from '../types/domain';
 import {
   addDaysIso,
   formatDisplayDate,
+  formatShortDate,
   getDefaultMealTypeForTime,
   todayIso,
 } from '../utils/dateUtils';
@@ -39,6 +40,10 @@ import type { MealFocus } from './MealsPage';
 const MEAL_ICONS = { breakfast: Coffee, lunch: Soup, dinner: CookingPot };
 /** Lets a closing sheet finish its history step before the page changes */
 const SHEET_CLOSE_MS = 60;
+/** A meal opened from a notification stays, although the app only just came on screen */
+const KEEP_OPENED_MS = 5000;
+const DAY_BUTTON =
+  'min-h-14 px-2 py-1.5 rounded-2xl glass-btn-light flex items-center gap-1 disabled:opacity-40';
 
 type Edit = { quantity?: number; unit?: BillingUnit };
 type SimpleTextKey = keyof ReturnType<typeof getT>['simple'];
@@ -48,17 +53,21 @@ type Question = { kind: 'leave'; go: () => void } | { kind: 'remove'; then?: () 
 export type LeaveGuard = (go: () => void) => boolean;
 
 export function TodayPage({
+  start,
   setLeaveGuard,
   onAddRoom,
   onOpenMeal,
 }: {
+  /** The meal to open first, from a tapped reminder */
+  start?: { mealType: MealType; date: string };
   setLeaveGuard: (guard: LeaveGuard | null) => void;
   onAddRoom: () => void;
   onOpenMeal: (focus: MealFocus) => void;
 }) {
   const { currentUser, settings, lang, t } = useApp();
-  const [chosenDate, setChosenDate] = useState<string | null>(null);
-  const [chosenMeal, setChosenMeal] = useState<MealType | null>(null);
+  const [chosenDate, setChosenDate] = useState<string | null>(start?.date ?? null);
+  const [chosenMeal, setChosenMeal] = useState<MealType | null>(start?.mealType ?? null);
+  const [openedAt] = useState(() => Date.now());
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [failures, setFailures] = useState<Record<string, 'changed' | 'error'>>({});
   const [message, setMessage] = useState<{ key: SimpleTextKey; ok: boolean } | null>(null);
@@ -106,12 +115,13 @@ export function TodayPage({
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState !== 'visible' || isDirty || savingRef.current) return;
+      if (start && Date.now() - openedAt < KEEP_OPENED_MS) return;
       setChosenDate(null);
       setChosenMeal(null);
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [isDirty]);
+  }, [isDirty, start, openedAt]);
 
   const clearEdits = () => {
     setEdits({});
@@ -239,23 +249,25 @@ export function TodayPage({
         </div>
       )}
 
-      <div className="flex justify-between gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
           onClick={() => show({ date: addDaysIso(date, -1) })}
-          className="min-h-11 pl-2 pr-4 rounded-2xl text-base font-semibold text-terracotta-dark inline-flex items-center gap-1"
+          className={`${DAY_BUTTON} justify-start text-left`}
         >
-          <ChevronLeft className="w-5 h-5" aria-hidden="true" /> {t.simple.dayBefore}
+          <ChevronLeft className="w-6 h-6 shrink-0" aria-hidden="true" />
+          <DayLabel label={t.simple.dayBefore} date={addDaysIso(date, -1)} />
         </button>
-        {date < today && (
-          <button
-            type="button"
-            onClick={() => show({ date: addDaysIso(date, 1) })}
-            className="min-h-11 pr-2 pl-4 rounded-2xl text-base font-semibold text-terracotta-dark inline-flex items-center gap-1"
-          >
-            {t.simple.dayAfter} <ChevronRight className="w-5 h-5" aria-hidden="true" />
-          </button>
-        )}
+        {/* Meals are written on the day itself or later, so tomorrow cannot be opened */}
+        <button
+          type="button"
+          disabled={date >= today}
+          onClick={() => show({ date: addDaysIso(date, 1) })}
+          className={`${DAY_BUTTON} justify-end text-right`}
+        >
+          <DayLabel label={t.simple.dayAfter} date={addDaysIso(date, 1)} />
+          <ChevronRight className="w-6 h-6 shrink-0" aria-hidden="true" />
+        </button>
       </div>
 
       {rows?.length === 0 && (
@@ -392,6 +404,16 @@ export function TodayPage({
         />
       )}
     </div>
+  );
+}
+
+function DayLabel({ label, date }: { label: string; date: string }) {
+  const { lang } = useApp();
+  return (
+    <span className="leading-tight">
+      <span className="block text-base">{label}</span>
+      <span className="block text-lg font-bold">{formatShortDate(date, lang)}</span>
+    </span>
   );
 }
 

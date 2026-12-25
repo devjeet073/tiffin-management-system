@@ -1,5 +1,7 @@
 import type { Handler } from '@netlify/functions';
+import { cleanReminders } from '../../src/utils/mealReminders';
 import { authenticate, ensureSchema, errorResponse, getSql, hasDatabaseUrl, jsonResponse } from './_db';
+import { pushNewMessages } from './_push';
 import { isTooLarge, pushRoomUserChanges } from './_roomSync';
 import {
   type EachRow,
@@ -20,7 +22,7 @@ async function pushAdminChanges(payload: SyncPayload, each: EachRow): Promise<vo
       INSERT INTO app_settings (
         id, business_name, admin_name, admin_phone, upi_id, billing_unit,
         bhakri_price, tiffin_price,
-        week_start_day, language, active_meal_types, currency_symbol,
+        week_start_day, language, active_meal_types, currency_symbol, meal_reminders,
         created_at, updated_at, deleted_at
       ) VALUES (
         ${String(s.id || 'default')}, ${String(s.businessName || '')}, ${String(s.adminName || '')},
@@ -28,7 +30,7 @@ async function pushAdminChanges(payload: SyncPayload, each: EachRow): Promise<vo
         ${Number(s.bhakriPrice ?? 25)}, ${Number(s.tiffinPrice ?? 85)},
         ${Number(s.weekStartDay ?? 1)}, ${String(s.language || 'en')},
         ${JSON.stringify(s.activeMealTypes || ['breakfast', 'lunch', 'dinner'])}::jsonb,
-        ${String(s.currencySymbol || '₹')},
+        ${String(s.currencySymbol || '₹')}, ${JSON.stringify(cleanReminders(s.mealReminders))}::jsonb,
         ${iso(s.createdAt)}, ${stamp(s.updatedAt)}, ${s.deletedAt ? iso(s.deletedAt) : null}
       )
       ON CONFLICT (id) DO UPDATE SET
@@ -43,6 +45,9 @@ async function pushAdminChanges(payload: SyncPayload, each: EachRow): Promise<vo
         language = EXCLUDED.language,
         active_meal_types = EXCLUDED.active_meal_types,
         currency_symbol = EXCLUDED.currency_symbol,
+        -- A phone with an older version of the app does not send them
+        meal_reminders = CASE WHEN ${Boolean(s.mealReminders)}::boolean
+          THEN EXCLUDED.meal_reminders ELSE app_settings.meal_reminders END,
         updated_at = EXCLUDED.updated_at,
         deleted_at = EXCLUDED.deleted_at
       WHERE EXCLUDED.updated_at >= app_settings.updated_at
@@ -447,6 +452,7 @@ export const handler: Handler = async (event) => {
         }
         await pushRoomUserChanges(payload, claims, each);
       }
+      await pushNewMessages(payload.notifications, claims);
     }
 
     // Pull authoritative role-scoped state from Neon Postgres
@@ -508,6 +514,7 @@ export const handler: Handler = async (event) => {
           language: s.language,
           activeMealTypes: s.active_meal_types,
           currencySymbol: s.currency_symbol,
+          mealReminders: cleanReminders(s.meal_reminders),
           createdAt: iso(s.created_at),
           updatedAt: iso(s.updated_at),
           deletedAt: optIso(s.deleted_at) ?? null,
