@@ -37,6 +37,20 @@ export interface CustomerHome {
 const newestFirst = <T extends { createdAt: string }>(rows: T[]) =>
   rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+/** The meals a customer or family member may see, newest first */
+export function toCustomerMeals(entries: MealEntry[], user: UserAccount): CustomerMeal[] {
+  return entries
+    .filter((e) => !e.deletedAt && !['cancelled', 'rejected', 'draft'].includes(e.status))
+    .sort((a, b) => `${b.mealDate}${b.createdAt}`.localeCompare(`${a.mealDate}${a.createdAt}`))
+    .map((entry) => ({
+      entry,
+      quantity:
+        user.role === 'member' && entry.entryMode === 'detailed'
+          ? (entry.memberAllocations.find((a) => a.memberId === user.memberId)?.quantity ?? 0)
+          : entry.totalQuantity,
+    }));
+}
+
 export async function loadCustomerHome(
   user: UserAccount,
   activeMealTypes: MealType[],
@@ -54,18 +68,7 @@ export async function loadCustomerHome(
     db.mealRequests.where('roomId').equals(roomId).toArray().then(inRoom),
   ]);
 
-  const toMeal = (entry: MealEntry): CustomerMeal => ({
-    entry,
-    quantity:
-      user.role === 'member' && entry.entryMode === 'detailed'
-        ? (entry.memberAllocations.find((a) => a.memberId === user.memberId)?.quantity ?? 0)
-        : entry.totalQuantity,
-  });
-  const meals = entries
-    .filter((e) => e.status !== 'cancelled' && e.status !== 'rejected' && e.status !== 'draft')
-    .sort((a, b) =>
-      `${b.mealDate}${b.createdAt}`.localeCompare(`${a.mealDate}${a.createdAt}`)
-    );
+  const meals = toCustomerMeals(entries, user);
 
   // Masi's own changes to billed meals are stored as requests too, but nobody reported those
   const [mistake] = newestFirst(
@@ -78,9 +81,11 @@ export async function loadCustomerHome(
     money: roomMoney(room, { entries, bills, payments, hasPlan: false }, today),
     today: activeMealTypes.map((mealType) => ({
       mealType,
-      meals: meals.filter((e) => e.mealDate === today && e.mealType === mealType).map(toMeal),
+      meals: meals.filter(
+        ({ entry }) => entry.mealDate === today && entry.mealType === mealType
+      ),
     })),
-    earlier: meals.filter((e) => e.mealDate < today).map(toMeal),
+    earlier: meals.filter(({ entry }) => entry.mealDate < today),
     bills: newestFirst(bills.filter((b) => b.status !== 'draft' && b.status !== 'cancelled')),
     payments: sortedPayments,
     lastMistake: mistakeEntry && { request: mistake, entry: mistakeEntry },

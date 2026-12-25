@@ -4,7 +4,6 @@ import {
   ChevronLeft,
   House,
   IndianRupee,
-  Languages,
   Menu,
   UtensilsCrossed,
   WifiOff,
@@ -17,6 +16,8 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { ProfileModal } from './components/ProfileModal';
+import { CustomerTopBar } from './components/CustomerTopBar';
+import { LanguageButton } from './components/LanguageButton';
 import { PushNotice } from './components/PushSwitch';
 import { AppProvider } from './context/AppContext';
 import { useApp } from './context/useApp';
@@ -35,7 +36,8 @@ import { TodayPage, type LeaveGuard } from './pages/TodayPage';
 import { refreshPush } from './push';
 import { keepDataOnPhone } from './pwa';
 import type { MealType } from './types/domain';
-import { todayIso } from './utils/dateUtils';
+import { formatShortDate, todayIso } from './utils/dateUtils';
+import { useToday } from './hooks/useToday';
 
 type ViewKey = 'home' | 'today' | 'money' | 'more' | 'rooms' | 'meals' | 'billing' | 'settings';
 
@@ -102,7 +104,6 @@ function MainScreen() {
     settings,
     currentUser,
     lang,
-    setLanguage,
     t,
     isOnline,
     cloudSession,
@@ -111,6 +112,7 @@ function MainScreen() {
   const isAdmin = currentUser.role === 'admin';
   const nav = isAdmin ? ADMIN_NAV : CUSTOMER_NAV;
 
+  const today = useToday();
   const [request] = useState(() => readRequest(isAdmin));
   const [view, setView] = useState<ViewKey>(request.view);
   /** A new id opens the Today page afresh on that meal */
@@ -121,6 +123,7 @@ function MainScreen() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [openAddRoomTrigger, setOpenAddRoomTrigger] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
   const viewRef = useRef<ViewKey>(view);
   const leaveGuardRef = useRef<LeaveGuard | null>(null);
@@ -242,44 +245,62 @@ function MainScreen() {
   const isSubPage = isAdmin && !nav.some((item) => item.key === view);
   const currentTab = isSubPage ? 'more' : view;
 
+  const offline = !isOnline && (
+    <p className="bg-turmeric text-terracotta-dark text-base font-semibold px-4 py-2 flex items-center justify-center gap-2">
+      <WifiOff className="w-5 h-5 shrink-0" aria-hidden="true" /> {t.simple.offline}
+    </p>
+  );
+
   return (
     <div className="min-h-screen pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
-      <header className="sticky top-0 z-30 bg-cream border-b border-line print:hidden">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2 min-h-15 flex items-center justify-between gap-2">
-          {isSubPage ? (
-            <button
-              type="button"
-              onClick={() => goTo('more')}
-              className="min-h-11 pr-3 -ml-1 inline-flex items-center gap-1 text-lg font-semibold text-terracotta-dark"
-            >
-              <ChevronLeft className="w-6 h-6" aria-hidden="true" /> {t.simple.back}
-            </button>
-          ) : (
-            <p className="font-bold text-lg leading-tight min-w-0 truncate">
-              {isAdmin ? settings.businessName : currentUser.name}
-            </p>
-          )}
+      {isAdmin ? (
+        <header className="sticky top-0 z-30 bg-cream border-b border-line print:hidden">
+          {/* On a phone the date goes under the name, because there is no room beside it */}
+          <div
+            className={`max-w-5xl mx-auto px-4 sm:px-6 py-2 min-h-15 grid items-center gap-x-2 sm:grid-cols-[1fr_auto_1fr] ${
+              isSubPage ? 'grid-cols-[1fr_auto_1fr]' : 'grid-cols-[1fr_auto]'
+            }`}
+          >
+            {isSubPage ? (
+              <button
+                type="button"
+                onClick={() => goTo('more')}
+                className="min-h-11 pr-3 -ml-1 justify-self-start inline-flex items-center gap-1 text-lg font-semibold text-terracotta-dark"
+              >
+                <ChevronLeft className="w-6 h-6" aria-hidden="true" /> {t.simple.back}
+              </button>
+            ) : (
+              <p className="font-bold text-lg leading-tight min-w-0 truncate">
+                {settings.businessName}
+              </p>
+            )}
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void setLanguage(lang === 'en' ? 'gu' : 'en')}
-              className="min-h-11 px-3 rounded-2xl glass-btn-light text-base font-semibold inline-flex items-center gap-1.5"
+            <time
+              dateTime={today}
+              className={`text-base sm:text-lg font-semibold leading-tight text-terracotta-dark whitespace-nowrap ${
+                isSubPage ? '' : 'row-start-2 sm:row-start-auto'
+              }`}
             >
-              <Languages className="w-5 h-5" aria-hidden="true" />
-              {lang === 'en' ? 'ગુજરાતી' : 'English'}
-            </button>
+              {formatShortDate(today, lang)}
+            </time>
+
+            <div
+              className={`justify-self-end ${isSubPage ? '' : 'col-start-2 row-start-1 row-span-2 sm:col-start-auto sm:row-start-auto sm:row-span-1'}`}
+            >
+              <LanguageButton />
+            </div>
           </div>
-        </div>
-        {!isOnline && (
-          <p className="bg-turmeric text-terracotta-dark text-base font-semibold px-4 py-2 flex items-center justify-center gap-2">
-            <WifiOff className="w-5 h-5 shrink-0" aria-hidden="true" /> {t.simple.offline}
-          </p>
-        )}
-      </header>
+          {offline}
+        </header>
+      ) : (
+        <CustomerTopBar today={today} isOpen={calendarOpen} onOpenChange={setCalendarOpen}>
+          {offline}
+        </CustomerTopBar>
+      )}
 
       <main
         ref={mainRef}
+        inert={calendarOpen}
         className={`${NARROW_VIEWS.includes(view) ? 'max-w-2xl' : 'max-w-5xl'} mx-auto px-4 sm:px-6 pt-4 pb-6`}
       >
         <div className="space-y-3 mb-3 empty:hidden print:hidden">

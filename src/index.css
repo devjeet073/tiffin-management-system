@@ -152,7 +152,64 @@
   animation: bump 0.18s ease-out;
 }
 
+@keyframes cal-blink {
+  50% {
+    opacity: 0.15;
+    transform: translateY(4px);
+  }
+}
+
+/* Falls from under the top bar and bounces three times, each smaller than the last */
+@keyframes cal-drop {
+  0% {
+    transform: translateY(-100%);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  44%,
+  75%,
+  92% {
+    transform: translateY(0);
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1);
+  }
+  60% {
+    transform: translateY(-10%);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
+  }
+  84% {
+    transform: translateY(-3.5%);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
+  }
+  96% {
+    transform: translateY(-1%);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes cal-lift {
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+.cal-arrow {
+  animation: cal-blink 1.2s ease-in-out infinite;
+}
+
+.cal-drop {
+  animation: cal-drop 1s both;
+}
+
+.cal-lift {
+  animation: cal-lift 0.32s ease-in both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .cal-arrow,
+  .cal-drop,
+  .cal-lift,
   .bump {
     animation: none;
   }
