@@ -1,7 +1,8 @@
 import type { Table } from 'dexie';
 import { db } from '../db/database';
 import { clearAllDataFresh } from '../db/seed';
-import type { BaseEntity, DatabaseBackupPayload, UserAccount } from '../types/domain';
+import type { BaseEntity, DatabaseBackupPayload, Room, UserAccount } from '../types/domain';
+import { knownPhotoHashes, withKnownPhotos } from '../utils/roomPhoto';
 
 export interface HealthStatus {
   ok: boolean;
@@ -206,12 +207,14 @@ export async function syncWithNeon(): Promise<{ syncedAt: string }> {
     for (const row of rows) sent.set(`${name}:${row.id}`, JSON.stringify(row));
   }
   const hasChanges = sent.size > 0;
+  const knownPhotos = knownPhotoHashes(await db.rooms.toArray());
 
   const res = await fetch('/api/sync', {
     method: hasChanges ? 'POST' : 'GET',
     signal: AbortSignal.timeout(SYNC_TIMEOUT_MS),
     headers: {
       Authorization: `Bearer ${session.token}`,
+      ...(knownPhotos ? { 'X-Known-Photos': knownPhotos } : {}),
       ...(hasChanges ? { 'Content-Type': 'application/json' } : {}),
     },
     ...(hasChanges ? { body: JSON.stringify(payload) } : {}),
@@ -245,9 +248,10 @@ export async function syncWithNeon(): Promise<{ syncedAt: string }> {
   await db.transaction('rw', TABLE_NAMES.map(tableFor), async () => {
     for (const name of TABLE_NAMES) {
       const table = tableFor(name);
-      const incoming = (result.data[name] ?? []) as BaseEntity[];
+      let incoming = (result.data[name] ?? []) as BaseEntity[];
       const incomingIds = new Set(incoming.map((row) => row.id));
       const localRows = await table.toArray();
+      if (name === 'rooms') incoming = withKnownPhotos(incoming as Room[], localRows as Room[]);
       const accepted = (row: BaseEntity) =>
         row.syncStatus === 'synced' ||
         (sent.get(`${name}:${row.id}`) === JSON.stringify(row) &&

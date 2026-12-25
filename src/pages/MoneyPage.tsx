@@ -9,6 +9,7 @@ import { DoneNotice, FailedNotice, type SimpleTextKey } from '../components/Noti
 import { OwedAmount } from '../components/OwedAmount';
 import { OwedSheet } from '../components/OwedSheet';
 import { PaymentForm } from '../components/PaymentForm';
+import { RoomBadge, RoomNumber } from '../components/RoomBadge';
 import { Sheet } from '../components/Sheet';
 import { WhichDaysButton } from '../components/WhichDaysButton';
 import { useApp } from '../context/useApp';
@@ -135,17 +136,12 @@ function RoomCard({
   return (
     <li className="soft-card p-3 space-y-3">
       <div className="flex items-center gap-3">
-        <span
-          className={`w-12 h-12 px-1 rounded-2xl flex items-center justify-center text-base font-bold shrink-0 overflow-hidden ${
-            owed > 0 ? 'bg-turmeric text-terracotta-dark' : 'bg-leaf-tint text-leaf'
-          }`}
-        >
-          {room.roomNumber}
-        </span>
+        <RoomBadge room={room} isGood={owed <= 0} />
         <span className="min-w-0 flex-1">
           <span className="block text-lg font-semibold leading-tight break-words">
             {roomPerson(room)}
           </span>
+          <RoomNumber room={room} />
           {!room.isActive && (
             <span className="block text-base text-soft-ink leading-tight">{t.simple.closedRoom}</span>
           )}

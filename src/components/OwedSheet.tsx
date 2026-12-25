@@ -32,7 +32,7 @@ export function OwedSheet({ room, onClose }: { room: Room; onClose: () => void }
               smallClass="text-white"
             />
           </span>
-          <strong className="text-[28px] tabular-nums">
+          <strong className="text-[1.75rem] tabular-nums">
             {formatCurrency(Math.abs(details.owed))}
           </strong>
         </div>

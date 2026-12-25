@@ -4,6 +4,8 @@ import { Building2, Edit3, Plus, UserPlus, Users, X } from 'lucide-react';
 import { Bi } from '../components/Bi';
 import { MemberSheet } from '../components/MemberSheet';
 import { DoneNotice, type SimpleTextKey } from '../components/Notice';
+import { PhotoPicker } from '../components/PhotoPicker';
+import { RoomBadge } from '../components/RoomBadge';
 import { Switch } from '../components/Switch';
 import { useApp } from '../context/useApp';
 import { db } from '../db/database';
@@ -33,12 +35,15 @@ export function RoomsPage({
   const [contactPhone, setContactPhone] = useState('');
   const [extraMembersText, setExtraMembersText] = useState('');
 
+  const [photo, setPhoto] = useState('');
+
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
   const [editRoomNumber, setEditRoomNumber] = useState('');
   const [editRoomName, setEditRoomName] = useState('');
   const [editPrimaryName, setEditPrimaryName] = useState('');
   const [editContactPhone, setEditContactPhone] = useState('');
   const [editIsActive, setEditIsActive] = useState(true);
+  const [editPhoto, setEditPhoto] = useState('');
 
   const [openMember, setOpenMember] = useState<{ roomId: string; member?: RoomMember } | null>(null);
   const [done, setDone] = useState<SimpleTextKey | null>(null);
@@ -53,7 +58,9 @@ export function RoomsPage({
   useModalBackHandler(Boolean(editingRoom), () => setEditingRoom(null));
 
   const visibleRooms = isAdmin
-    ? rooms
+    ? [...rooms].sort((a, b) =>
+        a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true })
+      )
     : rooms.filter((r) => r.id === currentUser.roomId);
 
   const openEditModal = (room: Room) => {
@@ -63,6 +70,7 @@ export function RoomsPage({
     setEditPrimaryName(room.primaryCustomerName);
     setEditContactPhone(room.contactPhone);
     setEditIsActive(room.isActive);
+    setEditPhoto(room.photo ?? '');
   };
 
   const handleSaveRoomEdit = async (e: React.FormEvent) => {
@@ -74,6 +82,7 @@ export function RoomsPage({
       primaryCustomerName: editPrimaryName.trim(),
       contactPhone: editContactPhone.trim(),
       isActive: editIsActive,
+      photo: editPhoto,
     });
     setEditingRoom(null);
   };
@@ -93,6 +102,7 @@ export function RoomsPage({
       primaryCustomerName: primaryName,
       contactPhone,
       billingMode: 'consumption',
+      photo,
       initialMembers,
     });
     setRoomNumber('');
@@ -100,6 +110,7 @@ export function RoomsPage({
     setPrimaryName('');
     setContactPhone('');
     setExtraMembersText('');
+    setPhoto('');
     setShowAddRoom(false);
   };
 
@@ -146,6 +157,7 @@ export function RoomsPage({
           onSubmit={handleCreateRoom}
           className="soft-card stagger-card p-4 space-y-3"
         >
+          <PhotoPicker photo={photo} onChange={setPhoto} />
           <div className="grid sm:grid-cols-2 gap-3">
             <input
               required
@@ -211,7 +223,8 @@ export function RoomsPage({
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
+                {room.photo && <RoomBadge room={room} />}
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-bold text-[#3A2116] text-base">{room.name}</h3>
                     {!room.isActive && (
@@ -312,7 +325,7 @@ export function RoomsPage({
         >
           <form
             onSubmit={handleSaveRoomEdit}
-            className="glass-modal rounded-[26px] max-w-md w-full p-5 space-y-3"
+            className="glass-modal rounded-[26px] max-w-md w-full max-h-[90vh] overflow-y-auto p-5 space-y-3"
           >
             <div className="flex items-center justify-between">
               <h4 className="font-bold text-[#3A2116]">Edit Room — {editingRoom.name}</h4>
@@ -324,6 +337,8 @@ export function RoomsPage({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            <PhotoPicker photo={editPhoto} onChange={setEditPhoto} />
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>

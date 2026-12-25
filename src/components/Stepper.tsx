@@ -32,7 +32,7 @@ export function Stepper({
       <span
         key={value}
         aria-live="polite"
-        className={`bump min-w-10 text-center text-[26px] font-bold tabular-nums ${muted ? 'text-slate-400' : 'text-ink'}`}
+        className={`bump min-w-10 text-center text-[1.625rem] font-bold tabular-nums ${muted ? 'text-slate-400' : 'text-ink'}`}
       >
         {value}
       </span>

@@ -90,7 +90,7 @@ export function MealCalendar({ today }: { today: string }) {
               type="button"
               aria-pressed={view === item}
               onClick={() => setView(item)}
-              className={`min-h-13 rounded-[14px] text-[17px] font-semibold ${
+              className={`min-h-13 rounded-[14px] text-[1.0625rem] font-semibold ${
                 view === item ? 'bg-terracotta text-white' : 'text-terracotta-dark'
               }`}
             >
@@ -103,7 +103,7 @@ export function MealCalendar({ today }: { today: string }) {
           <StepButton label={t.simple.earlier} onClick={() => setDate(stepDate(date, view, -1))}>
             <ChevronLeft className="w-6 h-6" aria-hidden="true" />
           </StepButton>
-          <h2 aria-live="polite" className="text-center text-[21px] font-bold">
+          <h2 aria-live="polite" className="text-center text-[1.3125rem] font-bold">
             <Bi text={(_, lang) => titleText(view, date, week, lang)} />
           </h2>
           <StepButton label={t.simple.later} onClick={() => setDate(stepDate(date, view, 1))}>
@@ -134,7 +134,7 @@ export function MealCalendar({ today }: { today: string }) {
             aria-live="polite"
             className="flex-1 min-w-0 min-h-18 px-4 rounded-[20px] bg-turmeric text-terracotta-dark flex items-center justify-between gap-2"
           >
-            <div className="text-[17px] font-semibold">
+            <div className="text-[1.0625rem] font-semibold">
               <Bi
                 text={(x) =>
                   view === 'day'
@@ -146,14 +146,14 @@ export function MealCalendar({ today }: { today: string }) {
                 smallClass="text-inherit"
               />
             </div>
-            <strong className="text-[28px] leading-tight tabular-nums whitespace-nowrap">
+            <strong className="text-[1.75rem] leading-tight tabular-nums whitespace-nowrap">
               {loaded && formatCurrency(total)}
             </strong>
           </div>
           <button
             type="button"
             onClick={() => setDate(today)}
-            className="w-18 min-h-18 shrink-0 rounded-[20px] bg-white border border-line text-[17px] font-semibold text-terracotta-dark"
+            className="w-18 min-h-18 shrink-0 rounded-[20px] bg-white border border-line text-[1.0625rem] font-semibold text-terracotta-dark"
           >
             <Bi text={(x) => x.simple.today} />
           </button>
@@ -239,7 +239,7 @@ function MonthView({
     <div className="flex-1 flex flex-col gap-px bg-line border border-line rounded-[20px] overflow-hidden">
       <div className="grid grid-cols-7 bg-turmeric text-terracotta-dark">
         {grid.slice(0, 7).map((day) => (
-          <div key={day} className="py-1.5 text-center text-[15px] font-semibold">
+          <div key={day} className="py-1.5 text-center text-[0.9375rem] font-semibold">
             <Bi
               text={(_, lang) => datePart(day, lang, { weekday: 'short' })}
               smallClass="text-inherit"
@@ -270,7 +270,7 @@ function MonthView({
               }`}
             >
               <span
-                className={`w-9 h-9 rounded-full flex items-center justify-center text-[19px] leading-none ${
+                className={`w-9 h-9 rounded-full flex items-center justify-center text-[1.1875rem] leading-none ${
                   day === today
                     ? 'bg-terracotta text-white font-bold'
                     : isInside
@@ -321,7 +321,7 @@ function WeekView({ date, today, meals, onOpen, week }: ViewProps & { week: stri
           <span className="flex-1 text-lg font-semibold">
             <Bi text={(_, lang) => datePart(day, lang, { weekday: 'long' })} />
           </span>
-          <span className="text-[22px] font-bold tabular-nums text-terracotta-dark">
+          <span className="text-[1.375rem] font-bold tabular-nums text-terracotta-dark">
             {priceOf(meals, day)}
           </span>
           <ChevronRight className="w-5 h-5 shrink-0 text-soft-ink" aria-hidden="true" />
@@ -362,10 +362,10 @@ function DayView({ date, today, meals, onOpen, week }: ViewProps & { week: strin
       <div className="flex-1 soft-card overflow-hidden flex flex-col">
         <div className="px-4 py-2 bg-terracotta text-white flex items-center justify-center gap-4">
           <span className="text-7xl leading-[1.1] font-bold tracking-tighter">{dayNumber(date)}</span>
-          <span className="text-[26px] font-bold">
+          <span className="text-[1.625rem] font-bold">
             <Bi
               text={(_, language) => datePart(date, language, { weekday: 'long' })}
-              smallClass="text-inherit text-[17px]"
+              smallClass="text-inherit text-[1.0625rem]"
             />
           </span>
         </div>

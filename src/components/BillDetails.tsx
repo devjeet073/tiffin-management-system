@@ -46,7 +46,7 @@ export function BillDetails({
         <span className="text-lg font-bold">
           <Bi text={(x) => (bill.net < 0 ? x.simple.stillInAdvance : x.simple.total)} />
         </span>
-        <strong className="text-[28px] tabular-nums">{formatCurrency(Math.abs(bill.net))}</strong>
+        <strong className="text-[1.75rem] tabular-nums">{formatCurrency(Math.abs(bill.net))}</strong>
       </div>
     </div>
   );

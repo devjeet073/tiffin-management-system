@@ -25,6 +25,7 @@ import { DoneNotice, type SimpleTextKey } from '../components/Notice';
 import { PaymentForm } from '../components/PaymentForm';
 import { PushMenuItem } from '../components/PushSwitch';
 import { Sheet } from '../components/Sheet';
+import { TextSizeItem } from '../components/TextSizeItem';
 import { useApp } from '../context/useApp';
 import { useMistake } from '../hooks/useMistake';
 import { useToday } from '../hooks/useToday';
@@ -113,6 +114,7 @@ export function CustomerPage({
           onClick={() => void setLanguage(lang === 'en' ? 'gu' : 'en')}
           isOn={lang === 'en'}
         />
+        <TextSizeItem />
         {cloudSession && (
           <MenuItem
             icon={RefreshCw}
@@ -201,7 +203,7 @@ function MealNumber({ meal }: { meal: CustomerMeal }) {
   const { lang } = useApp();
   return (
     <span className="block">
-      <strong className="text-[28px] leading-none tabular-nums">{meal.quantity}</strong>{' '}
+      <strong className="text-[1.75rem] leading-none tabular-nums">{meal.quantity}</strong>{' '}
       <span className="text-base">{unitLabel(meal.entry.billingUnit, lang)}</span>
     </span>
   );

@@ -89,6 +89,10 @@ export interface Room extends BaseEntity {
   billingMode: BillingMode;
   mealPreferences: string;
   outstandingBalance: number; // below zero = the room has credit
+  /** A small JPEG as data URL, empty when there is none */
+  photo?: string;
+  /** The server's mark for this photo, so that it is not sent again and again */
+  photoHash?: string;
   isActive: boolean;
 }
 

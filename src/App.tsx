@@ -13,6 +13,7 @@ import { Bi } from './components/Bi';
 import { ChangePinScreen } from './components/ChangePinScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
+import { isMessageFor } from './repositories/messages';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
 import { ProfileModal } from './components/ProfileModal';
 import { CustomerTopBar } from './components/CustomerTopBar';
@@ -220,17 +221,7 @@ function MainScreen() {
   };
 
   const notifications = useLiveQuery(() => db.notifications.toArray(), []) ?? [];
-  const unreadCount = notifications.filter((n) => {
-    if (n.isRead) return false;
-    if (isAdmin) {
-      return n.recipientRole === 'admin' || n.recipientRole === 'all';
-    }
-    return (
-      n.recipientRole === 'all' ||
-      (n.recipientRoomId === currentUser.roomId &&
-        (n.recipientRole === currentUser.role || n.recipientRole === 'customer'))
-    );
-  }).length;
+  const unreadCount = notifications.filter((n) => !n.isRead && isMessageFor(n, currentUser)).length;
   const reportedPayments =
     useLiveQuery(() => db.payments.filter((p) => p.status === 'pending').count(), []) ?? 0;
 
@@ -382,7 +373,7 @@ function MainScreen() {
         </nav>
       )}
 
-      <NotificationsDrawer open={notifOpen} onClose={() => setNotifOpen(false)} />
+      {notifOpen && <NotificationsDrawer onClose={() => setNotifOpen(false)} />}
       {profileOpen && <ProfileModal onClose={() => setProfileOpen(false)} />}
     </div>
   );

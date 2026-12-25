@@ -55,7 +55,7 @@ export function PaymentForm({
             value={text}
             onChange={(e) => setText(e.target.value)}
             onFocus={(e) => e.target.select()}
-            className="w-full h-16 rounded-2xl glass-input pl-11 pr-4 text-[28px] font-bold tabular-nums"
+            className="w-full h-16 rounded-2xl glass-input pl-11 pr-4 text-[1.75rem] font-bold tabular-nums"
           />
         </div>
         <div aria-live="polite" className="mt-2 min-h-6 text-base font-semibold">

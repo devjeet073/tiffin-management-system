@@ -38,6 +38,7 @@ import {
   refreshDraftLines,
   roundMoney,
 } from './ledger';
+import { isMessageFor } from './messages';
 
 /** The room already has this meal on this date. The admin can choose to add another one. */
 export class DuplicateMealError extends Error {
@@ -287,6 +288,7 @@ const rawRepository = {
     contactPhone: string;
     billingMode: 'consumption' | 'subscription';
     mealPreferences?: string;
+    photo?: string;
     initialMembers?: { name: string; phone?: string; canLogin?: boolean }[];
   }): Promise<Room> {
     const roomId = crypto.randomUUID();
@@ -309,6 +311,7 @@ const rawRepository = {
       mealPreferences: input.mealPreferences?.trim() ?? '',
       outstandingBalance: 0,
       isActive: true,
+      photo: input.photo ?? '',
     };
 
     const primaryMember: RoomMember = {
@@ -1447,11 +1450,12 @@ const rawRepository = {
     await db.notifications.update(id, { isRead: true, updatedAt: nowIso(), syncStatus: 'local' });
   },
 
-  async markAllNotificationsRead(): Promise<void> {
+  /** Only this person's own: Masi's phone also holds the messages to her customers */
+  async markAllNotificationsRead(user: UserAccount): Promise<void> {
     const all = await db.notifications.toArray();
     await db.transaction('rw', db.notifications, async () => {
       for (const n of all) {
-        if (!n.isRead) {
+        if (!n.isRead && isMessageFor(n, user)) {
           await db.notifications.update(n.id, { isRead: true, updatedAt: nowIso(), syncStatus: 'local' });
         }
       }

@@ -33,6 +33,11 @@
 }
 
 @layer base {
+  /* Chosen in the menu, see src/textSize.ts */
+  html.small-text {
+    font-size: 87.5%;
+  }
+
   html,
   body,
   #root {

@@ -19,6 +19,7 @@ import { Bi } from '../components/Bi';
 import { MenuGroup, MenuItem } from '../components/Menu';
 import { ReminderSheet } from '../components/ReminderSheet';
 import { PushMenuItem } from '../components/PushSwitch';
+import { TextSizeItem } from '../components/TextSizeItem';
 import { useApp } from '../context/useApp';
 import { isInstalled, isIos } from '../pwa';
 import type { SetupSection } from './SetupPage';
@@ -95,6 +96,7 @@ export function MorePage({
           onClick={() => void setLanguage(lang === 'en' ? 'gu' : 'en')}
           isOn={lang === 'en'}
         />
+        <TextSizeItem />
         <MenuItem
           icon={HardDriveDownload}
           text={(x) => x.simple.backup}

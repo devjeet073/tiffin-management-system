@@ -48,7 +48,7 @@ export function BillShare({ billId }: { billId: string }) {
     drawBill(data)
       .then((blob) => {
         if (!isCurrent) return;
-        const file = new File([blob], `${data.receipt.billNumber}.png`, { type: 'image/png' });
+        const file = new File([blob], `${data.receipt.billNumber}.jpg`, { type: blob.type });
         url = URL.createObjectURL(blob);
         setPicture({ file, url });
       })

@@ -4,6 +4,7 @@ import { mealLabel, unitLabel } from '../i18n/translations';
 import type { RowChange } from '../repositories/todaySheet';
 import type { BillingUnit, MealType, Room } from '../types/domain';
 import { roomPerson } from '../utils/roomUtils';
+import { RoomBadge, RoomNumber } from './RoomBadge';
 import { Stepper } from './Stepper';
 
 const MEAL_ICONS = { breakfast: Coffee, lunch: Soup, dinner: CookingPot };
@@ -32,14 +33,11 @@ export function RoomMealsCard({
   return (
     <li className="soft-card px-3 pt-3 pb-1">
       <div className="flex items-center gap-3 pb-2">
-        <span
-          className={`min-w-12 max-w-24 h-12 px-2 rounded-2xl flex items-center justify-center text-base font-bold shrink-0 overflow-hidden ${
-            isSaved ? 'bg-leaf-tint text-leaf' : 'bg-turmeric text-terracotta-dark'
-          }`}
-        >
-          {room.roomNumber}
-        </span>
-        <h2 className="min-w-0 text-xl font-bold leading-tight break-words">{roomPerson(room)}</h2>
+        <RoomBadge room={room} isGood={isSaved} />
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold leading-tight break-words">{roomPerson(room)}</h2>
+          <RoomNumber room={room} />
+        </div>
       </div>
       <ul>
         {rows.map((row) => (
@@ -87,7 +85,7 @@ function MealRow({
         <Icon className="w-5 h-5" aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1 text-left">
-        <span className="block text-[17px] font-semibold leading-tight">{meal}</span>
+        <span className="block text-[1.0625rem] font-semibold leading-tight">{meal}</span>
         {lock && (
           <span className="block text-base text-soft-ink leading-tight">
             {unitLabel(unit, lang)} · {status}
@@ -115,7 +113,7 @@ function MealRow({
           className="w-full min-h-12 flex items-center gap-2.5"
         >
           {name}
-          <span className="w-12 text-center text-[26px] font-bold tabular-nums mr-12">{quantity}</span>
+          <span className="w-12 text-center text-[1.625rem] font-bold tabular-nums mr-12">{quantity}</span>
         </button>
       ) : (
         <>

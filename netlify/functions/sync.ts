@@ -1,11 +1,14 @@
+import { createHash } from 'node:crypto';
 import type { Handler } from '@netlify/functions';
 import { cleanReminders } from '../../src/utils/mealReminders';
+import { isRoomPhoto } from '../../src/utils/roomPhoto';
 import { authenticate, ensureSchema, errorResponse, getSql, hasDatabaseUrl, jsonResponse } from './_db';
 import { pushMealChanges, pushNewMessages } from './_push';
 import { isTooLarge, pushRoomUserChanges } from './_roomSync';
 import {
   type EachRow,
   type RejectedRow,
+  type Row,
   type SyncPayload,
   createRowSaver,
   iso,
@@ -56,17 +59,20 @@ async function pushAdminChanges(payload: SyncPayload, each: EachRow): Promise<vo
 
   // Rooms
   await each('rooms', payload.rooms, async (r) => {
+    // A phone with an older version of the app does not send it
+    const hasPhoto = isRoomPhoto(r.photo);
     await sql`
       INSERT INTO rooms (
         id, room_number, name, primary_customer_id, primary_customer_name,
         contact_phone, billing_mode, meal_preferences, outstanding_balance,
-        is_active, created_at, updated_at, deleted_at
+        is_active, photo, created_at, updated_at, deleted_at
       ) VALUES (
         ${String(r.id)}, ${String(r.roomNumber)}, ${String(r.name)},
         ${r.primaryCustomerId ? String(r.primaryCustomerId) : null},
         ${String(r.primaryCustomerName)}, ${String(r.contactPhone || '')},
         ${String(r.billingMode || 'consumption')}, ${String(r.mealPreferences || '')},
         ${Number(r.outstandingBalance || 0)}, ${Boolean(r.isActive ?? true)},
+        ${hasPhoto ? r.photo : ''},
         ${iso(r.createdAt)}, ${stamp(r.updatedAt)}, ${r.deletedAt ? iso(r.deletedAt) : null}
       )
       ON CONFLICT (id) DO UPDATE SET
@@ -79,6 +85,7 @@ async function pushAdminChanges(payload: SyncPayload, each: EachRow): Promise<vo
         meal_preferences = EXCLUDED.meal_preferences,
         outstanding_balance = EXCLUDED.outstanding_balance,
         is_active = EXCLUDED.is_active,
+        photo = CASE WHEN ${hasPhoto}::boolean THEN EXCLUDED.photo ELSE rooms.photo END,
         updated_at = EXCLUDED.updated_at,
         deleted_at = EXCLUDED.deleted_at
       WHERE EXCLUDED.updated_at >= rooms.updated_at
@@ -424,6 +431,13 @@ async function pushAdminChanges(payload: SyncPayload, each: EachRow): Promise<vo
   });
 }
 
+/** Leaves out a photo the phone already has; this runs every minute and photos are large */
+function photoFields(room: Row, known: Set<string>): { photo?: string; photoHash?: string } {
+  if (!room.photo) return { photo: '' };
+  const photoHash = createHash('sha256').update(`${room.id}${room.photo}`).digest('hex').slice(0, 16);
+  return known.has(photoHash) ? { photoHash } : { photoHash, photo: room.photo };
+}
+
 export const handler: Handler = async (event) => {
   if (!hasDatabaseUrl()) {
     return jsonResponse(503, { error: 'Neon DATABASE_URL is not configured.' });
@@ -461,6 +475,7 @@ export const handler: Handler = async (event) => {
     // Pull authoritative role-scoped state from Neon Postgres
     const isAdmin = claims.role === 'admin';
     const roomId = claims.roomId;
+    const knownPhotos = new Set((event.headers['x-known-photos'] ?? '').split(','));
 
     const settingsRows = await sql`SELECT * FROM app_settings WHERE id = 'default'`;
     const roomsRows = isAdmin
@@ -534,6 +549,7 @@ export const handler: Handler = async (event) => {
           mealPreferences: r.meal_preferences,
           outstandingBalance: Number(r.outstanding_balance),
           isActive: Boolean(r.is_active),
+          ...photoFields(r, knownPhotos),
           createdAt: iso(r.created_at),
           updatedAt: iso(r.updated_at),
           deletedAt: optIso(r.deleted_at) ?? null,

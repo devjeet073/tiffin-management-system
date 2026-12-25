@@ -351,6 +351,7 @@ export async function ensureSchema(): Promise<void> {
     )
   `;
 
+  await sql`ALTER TABLE rooms ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT ''`;
   await sql`ALTER TABLE bills ADD COLUMN IF NOT EXISTS includes_previous_outstanding BOOLEAN`;
 
   await sql`

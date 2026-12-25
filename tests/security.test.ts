@@ -160,3 +160,44 @@ describe('what a customer can send', () => {
     expect((await push({ mealEntries: Array.from({ length: 2000 }, () => meal()) })).status).toBe(413);
   });
 });
+
+describe('room photos', () => {
+  const PHOTO = 'data:image/jpeg;base64,AAAA';
+  const NEWER = 'data:image/jpeg;base64,BBBB';
+  const room = (extra: object) => ({
+    id: roomId, roomNumber: '1', name: 'R', primaryCustomerName: 'C', isActive: true,
+    updatedAt: new Date().toISOString(), ...extra,
+  });
+  const pull = async (token: string, known = '') => {
+    const res = await (sync as any)(
+      { httpMethod: 'GET', headers: { authorization: `Bearer ${token}`, 'x-known-photos': known } }, {}
+    );
+    return JSON.parse(res.body).data.rooms.find((r: { id: string }) => r.id === roomId);
+  };
+  const stored = async () => (await sql`SELECT photo FROM rooms WHERE id = ${roomId}`)[0].photo;
+
+  it('are saved by the admin only, and stay when an older app sends the room', async () => {
+    const { token } = (await login('admin', '908172')).body;
+    const save = (extra: object) => call(sync, { rooms: [room(extra)] }, { token });
+    await save({ photo: PHOTO });
+    expect(await stored()).toBe(PHOTO);
+    await save({});
+    await save({ photo: 'data:image/svg+xml;base64,AAAA' });
+    await call(sync, { rooms: [room({ photo: NEWER })] }, { token: customerToken });
+    expect(await stored()).toBe(PHOTO);
+    await save({ photo: '' });
+    expect(await stored()).toBe('');
+  });
+
+  it('are sent once, and again after a change', async () => {
+    const { token } = (await login('admin', '908172')).body;
+    await call(sync, { rooms: [room({ photo: PHOTO })] }, { token });
+    const first = await pull(token);
+    expect(first.photo).toBe(PHOTO);
+    const second = await pull(token, `x,${first.photoHash}`);
+    expect(second).toMatchObject({ photoHash: first.photoHash });
+    expect(second).not.toHaveProperty('photo');
+    await call(sync, { rooms: [room({ photo: NEWER })] }, { token });
+    expect((await pull(token, first.photoHash)).photo).toBe(NEWER);
+  });
+});

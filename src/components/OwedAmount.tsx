@@ -9,7 +9,7 @@ export function OwedAmount({ owed }: { owed: number }) {
   return (
     <span className="text-right shrink-0">
       <span
-        className={`block text-[26px] leading-tight font-bold tabular-nums ${owed > 0 ? 'text-ink' : 'text-leaf'}`}
+        className={`block text-[1.625rem] leading-tight font-bold tabular-nums ${owed > 0 ? 'text-ink' : 'text-leaf'}`}
       >
         {formatCurrency(Math.abs(owed))}
       </span>

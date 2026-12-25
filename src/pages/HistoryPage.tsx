@@ -80,7 +80,7 @@ export function HistoryPage({ onBack }: { onBack: () => void }) {
               setFilter(key);
               setShown(MONTHS_AT_ONCE);
             }}
-            className={`min-w-0 min-h-13 rounded-[14px] text-[17px] font-semibold ${
+            className={`min-w-0 min-h-13 rounded-[14px] text-[1.0625rem] font-semibold ${
               filter === key ? 'bg-terracotta text-white' : 'text-terracotta-dark'
             }`}
           >

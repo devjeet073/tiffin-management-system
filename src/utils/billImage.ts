@@ -42,8 +42,9 @@ export async function drawBill(input: BillImageInput): Promise<Blob> {
   canvas.height = height * SCALE;
   ctx.scale(SCALE, SCALE);
   paint(ctx, input, height);
+  // JPEG like a camera photo, which every app that takes pictures accepts
   return new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('No picture'))), 'image/png')
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('No picture'))), 'image/jpeg', 0.92)
   );
 }
 
