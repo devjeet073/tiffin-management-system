@@ -39,26 +39,26 @@ export function NotificationsDrawer({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/35"
     >
       <div className="w-full max-w-md glass-modal border-l border-white/75 h-full flex flex-col">
-        <div className="px-4 py-3.5 border-b border-white/60 flex items-center justify-between bg-white/40 backdrop-blur-md">
-          <div className="flex items-center gap-2 font-bold text-[#0F1B2D]">
-            <Bell className="w-5 h-5 text-[#1E5BB8]" />
+        <div className="px-4 py-3.5 border-b border-white/60 flex items-center justify-between bg-white/40">
+          <div className="flex items-center gap-2 font-bold text-[#3A2116]">
+            <Bell className="w-5 h-5 text-[#A8431F]" />
             <span>{t.common.notifications}</span>
           </div>
           <div className="flex items-center gap-2">
             {'Notification' in window && Notification.permission === 'default' && (
               <button
                 onClick={enableBrowserPush}
-                className="text-xs px-2 py-1 rounded-md bg-orange-100 text-orange-700 font-medium hover:bg-orange-200"
+                className="text-xs px-2 py-1 rounded-md bg-amber-100 text-amber-700 font-medium hover:bg-amber-200"
               >
                 Enable Push
               </button>
             )}
             <button
               onClick={() => tiffinRepository.markAllNotificationsRead()}
-              className="text-xs text-slate-600 hover:text-orange-600 flex items-center gap-1"
+              className="text-xs text-slate-600 hover:text-terracotta flex items-center gap-1"
             >
               <CheckCheck className="w-4 h-4" />
               {t.common.markAllRead}
@@ -84,15 +84,15 @@ export function NotificationsDrawer({
                 className={`p-3.5 rounded-2xl cursor-pointer transition duration-300 ${
                   n.isRead
                     ? 'glass-subcard opacity-75'
-                    : 'glass-subcard bg-white/75 border-[#93B8EB] shadow-sm'
+                    : 'glass-subcard bg-white/75 border-[#DDB98A] shadow-sm'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-semibold text-[#0F1B2D]">{n.title}</p>
-                  {!n.isRead && <span className="w-2 h-2 rounded-full bg-[#1E5BB8] mt-1.5 shrink-0" />}
+                  <p className="text-sm font-semibold text-[#3A2116]">{n.title}</p>
+                  {!n.isRead && <span className="w-2 h-2 rounded-full bg-[#A8431F] mt-1.5 shrink-0" />}
                 </div>
                 <p className="text-xs text-slate-600 mt-1">{n.message}</p>
-                <p className="text-[11px] text-slate-400 mt-1.5">
+                <p className="text-xs text-slate-400 mt-1.5">
                   {new Date(n.createdAt).toLocaleString()}
                 </p>
               </div>

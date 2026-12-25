@@ -63,13 +63,14 @@ export async function pushRoomUserChanges(
       `;
     });
   } else {
+    // updated_at stays as it is: this row also holds the room balance, and a newer timestamp
+    // would make the server drop a payment the admin recorded offline a little earlier
     await each('rooms', payload.rooms, async (r) => {
       if (r.id !== roomId) return;
       await sql`
         UPDATE rooms SET
           primary_customer_name = ${String(r.primaryCustomerName)},
-          contact_phone = ${String(r.contactPhone || '')},
-          updated_at = ${stamp(r.updatedAt)}
+          contact_phone = ${String(r.contactPhone || '')}
         WHERE id = ${roomId} AND ${stamp(r.updatedAt)} >= updated_at
       `;
     });

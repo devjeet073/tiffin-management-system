@@ -28,6 +28,7 @@ export type BillStatus =
   | 'finalized'
   | 'partially_paid'
   | 'paid'
+  | 'carried_forward'
   | 'overdue'
   | 'cancelled';
 
@@ -83,7 +84,7 @@ export interface Room extends BaseEntity {
   contactPhone: string;
   billingMode: BillingMode;
   mealPreferences: string;
-  outstandingBalance: number;
+  outstandingBalance: number; // below zero = the room has credit
   isActive: boolean;
 }
 
@@ -192,6 +193,8 @@ export interface BillLineItem {
   id: string;
   description: string;
   mealType?: MealType;
+  /** Set on subscription charges, to bill each period only once */
+  subscriptionId?: string;
   quantity: number;
   unitPrice: number;
   amount: number;
@@ -206,6 +209,8 @@ export interface Bill extends BaseEntity {
   periodEnd: string;
   consumptionAmount: number;
   subscriptionAmount: number;
+  /** Whether finalizing adds the room's balance to this bill */
+  includesPreviousOutstanding?: boolean;
   previousOutstanding: number;
   discountOrAdjustment: number;
   totalPayable: number;

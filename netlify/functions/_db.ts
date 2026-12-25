@@ -321,6 +321,7 @@ export async function ensureSchema(): Promise<void> {
       consumption_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
       subscription_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
       previous_outstanding NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      includes_previous_outstanding BOOLEAN,
       discount_or_adjustment NUMERIC(12, 2) NOT NULL DEFAULT 0,
       total_payable NUMERIC(12, 2) NOT NULL DEFAULT 0,
       paid_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
@@ -335,6 +336,8 @@ export async function ensureSchema(): Promise<void> {
       deleted_at TIMESTAMPTZ
     )
   `;
+
+  await sql`ALTER TABLE bills ADD COLUMN IF NOT EXISTS includes_previous_outstanding BOOLEAN`;
 
   await sql`
     CREATE TABLE IF NOT EXISTS payments (

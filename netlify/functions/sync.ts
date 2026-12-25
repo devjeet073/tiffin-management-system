@@ -318,6 +318,7 @@ async function pushAdminChanges(payload: SyncPayload, each: EachRow): Promise<vo
       INSERT INTO bills (
         id, bill_number, room_id, frequency, period_start, period_end,
         consumption_amount, subscription_amount, previous_outstanding,
+        includes_previous_outstanding,
         discount_or_adjustment, total_payable, paid_amount, remaining_balance,
         status, line_items, adjustment_notes, finalized_at, finalized_by_user_id,
         created_at, updated_at, deleted_at
@@ -325,7 +326,8 @@ async function pushAdminChanges(payload: SyncPayload, each: EachRow): Promise<vo
         ${String(b.id)}, ${billNumber}, ${String(b.roomId)},
         ${String(b.frequency)}, ${String(b.periodStart)}, ${String(b.periodEnd)},
         ${Number(b.consumptionAmount)}, ${Number(b.subscriptionAmount)},
-        ${Number(b.previousOutstanding)}, ${Number(b.discountOrAdjustment)},
+        ${Number(b.previousOutstanding)},
+        ${typeof b.includesPreviousOutstanding === 'boolean' ? b.includesPreviousOutstanding : null}, ${Number(b.discountOrAdjustment)},
         ${Number(b.totalPayable)}, ${Number(b.paidAmount)}, ${Number(b.remainingBalance)},
         ${String(b.status)}, ${JSON.stringify(b.lineItems || [])}::jsonb,
         ${String(b.adjustmentNotes || '')},
@@ -334,6 +336,11 @@ async function pushAdminChanges(payload: SyncPayload, each: EachRow): Promise<vo
         ${iso(b.createdAt)}, ${stamp(b.updatedAt)}, ${b.deletedAt ? iso(b.deletedAt) : null}
       )
       ON CONFLICT (id) DO UPDATE SET
+        consumption_amount = EXCLUDED.consumption_amount,
+        subscription_amount = EXCLUDED.subscription_amount,
+        previous_outstanding = EXCLUDED.previous_outstanding,
+        total_payable = EXCLUDED.total_payable,
+        line_items = EXCLUDED.line_items,
         paid_amount = EXCLUDED.paid_amount,
         remaining_balance = EXCLUDED.remaining_balance,
         status = EXCLUDED.status,
@@ -652,6 +659,7 @@ export const handler: Handler = async (event) => {
           consumptionAmount: Number(b.consumption_amount),
           subscriptionAmount: Number(b.subscription_amount),
           previousOutstanding: Number(b.previous_outstanding),
+          includesPreviousOutstanding: b.includes_previous_outstanding ?? undefined,
           discountOrAdjustment: Number(b.discount_or_adjustment),
           totalPayable: Number(b.total_payable),
           paidAmount: Number(b.paid_amount),

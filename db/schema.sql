@@ -168,6 +168,7 @@ CREATE TABLE IF NOT EXISTS bills (
   consumption_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
   subscription_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
   previous_outstanding NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  includes_previous_outstanding BOOLEAN,
   discount_or_adjustment NUMERIC(12, 2) NOT NULL DEFAULT 0,
   total_payable NUMERIC(12, 2) NOT NULL DEFAULT 0,
   paid_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
@@ -238,6 +239,9 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   attempts INTEGER NOT NULL,
   window_ends_at TIMESTAMPTZ NOT NULL
 );
+
+-- For databases created before this column existed
+ALTER TABLE bills ADD COLUMN IF NOT EXISTS includes_previous_outstanding BOOLEAN;
 
 CREATE INDEX IF NOT EXISTS idx_meal_entries_room_date ON meal_entries(room_id, meal_date);
 CREATE INDEX IF NOT EXISTS idx_bills_room ON bills(room_id);

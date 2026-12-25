@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Lock } from 'lucide-react';
 import { useApp } from '../context/useApp';
-import { AmbientBackdrop } from './AmbientBackdrop';
 
 /** Shown after signing in with the default PIN. Nothing else opens until a new PIN is saved. */
 export function ChangePinScreen() {
@@ -29,15 +28,14 @@ export function ChangePinScreen() {
   };
 
   return (
-    <div className="min-h-screen text-[#0F1B2D] flex flex-col justify-center px-4 py-8 relative">
-      <AmbientBackdrop />
+    <div className="min-h-screen text-[#3A2116] flex flex-col justify-center px-4 py-8 relative">
       <form onSubmit={handleSubmit} className="soft-card p-6 space-y-4 max-w-md w-full mx-auto">
         <div className="space-y-1">
           <h2 className="text-xl font-extrabold flex items-center gap-2">
-            <Lock className="w-5 h-5 text-[#1E5BB8]" />
+            <Lock className="w-5 h-5 text-[#A8431F]" />
             {gu ? 'નવો PIN પસંદ કરો' : 'Choose a new PIN'}
           </h2>
-          <p className="text-xs text-[#4B607D]">
+          <p className="text-xs text-[#755B4C]">
             {gu
               ? `${currentUser.name}, આગળ વધવા માટે 1234 સિવાયનો PIN સેટ કરો.`
               : `${currentUser.name}, set a PIN other than 1234 to continue.`}
@@ -47,7 +45,7 @@ export function ChangePinScreen() {
           { label: gu ? 'નવો PIN' : 'New PIN', value: pin, set: setPin },
           { label: gu ? 'PIN ફરી લખો' : 'Repeat new PIN', value: confirmPin, set: setConfirmPin },
         ].map((field) => (
-          <label key={field.label} className="block text-xs font-semibold text-[#4B607D]">
+          <label key={field.label} className="block text-xs font-semibold text-[#755B4C]">
             {field.label}
             <input
               required
@@ -72,7 +70,7 @@ export function ChangePinScreen() {
         <button
           type="button"
           onClick={() => signOut()}
-          className="w-full text-xs font-semibold text-[#4B607D]"
+          className="w-full text-xs font-semibold text-[#755B4C]"
         >
           {gu ? 'સાઇન આઉટ' : 'Sign out'}
         </button>

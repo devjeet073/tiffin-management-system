@@ -1,19 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Bell,
   Building2,
-  DownloadCloud,
-  Edit3,
+  ChevronLeft,
+  House,
+  IndianRupee,
   Languages,
   LogOut,
+  Menu,
   ReceiptIndianRupee,
   RefreshCw,
   Settings,
   UtensilsCrossed,
   WifiOff,
+  type LucideIcon,
 } from 'lucide-react';
-import { AmbientBackdrop } from './components/AmbientBackdrop';
+import { Bi } from './components/Bi';
 import { ChangePinScreen } from './components/ChangePinScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
@@ -24,71 +27,136 @@ import { useApp } from './context/useApp';
 import { db } from './db/database';
 import { hasOpenModal } from './hooks/useModalBackHandler';
 import { useStaggerEntrance } from './hooks/useMotion';
+import type { getT } from './i18n/translations';
 import { BillingPage } from './pages/BillingPage';
-import { MealsPage } from './pages/MealsPage';
+import { MealsPage, type MealFocus } from './pages/MealsPage';
+import { MorePage } from './pages/MorePage';
 import { RoomsPage } from './pages/RoomsPage';
-import { SetupPage } from './pages/SetupPage';
+import { SetupPage, type SetupSection } from './pages/SetupPage';
+import { TodayPage, type LeaveGuard } from './pages/TodayPage';
 
-type TabKey = 'rooms' | 'meals' | 'billing' | 'settings';
+type ViewKey = 'today' | 'more' | 'rooms' | 'meals' | 'billing' | 'settings';
+
+interface NavItem {
+  key: ViewKey;
+  text: (t: ReturnType<typeof getT>) => string;
+  icon: LucideIcon;
+}
+
+const ADMIN_NAV: NavItem[] = [
+  { key: 'today', text: (t) => t.simple.today, icon: House },
+  { key: 'billing', text: (t) => t.simple.money, icon: IndianRupee },
+  { key: 'more', text: (t) => t.simple.more, icon: Menu },
+];
+
+const CUSTOMER_NAV: NavItem[] = [
+  { key: 'rooms', text: (t) => t.nav.rooms, icon: Building2 },
+  { key: 'meals', text: (t) => t.nav.meals, icon: UtensilsCrossed },
+  { key: 'billing', text: (t) => t.nav.billing, icon: ReceiptIndianRupee },
+  { key: 'settings', text: (t) => t.nav.settings, icon: Settings },
+];
 
 function AppShell() {
+  const { ready, isAuthenticated, cloudSession, currentUser } = useApp();
+
+  if (!ready) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <div className="w-16 h-16 rounded-3xl bg-terracotta text-white flex items-center justify-center mx-auto">
+            <UtensilsCrossed className="w-8 h-8" aria-hidden="true" />
+          </div>
+          <p className="text-lg font-semibold text-terracotta-dark">ટિફિન · Tiffin</p>
+        </div>
+      </div>
+    );
+  }
+  if (!isAuthenticated) return <LoginScreen />;
+  if (cloudSession?.mustChangePin) return <ChangePinScreen />;
+  // A new key per person, so the next sign-in starts on that person's first page
+  return <MainScreen key={currentUser.id} />;
+}
+
+function MainScreen() {
   const {
-    ready,
-    isAuthenticated,
     settings,
     currentUser,
     lang,
     setLanguage,
     t,
     isOnline,
-    canInstall,
-    triggerInstall,
-    cloudMode,
     cloudSession,
     isSyncing,
     signOut,
     syncNow,
   } = useApp();
+  const isAdmin = currentUser.role === 'admin';
+  const nav = isAdmin ? ADMIN_NAV : CUSTOMER_NAV;
 
-  const [activeTab, setActiveTab] = useState<TabKey>('rooms');
+  const [view, setView] = useState<ViewKey>(nav[0].key);
+  const [mealFocus, setMealFocus] = useState<MealFocus | null>(null);
+  const [setupSection, setSetupSection] = useState<SetupSection | undefined>();
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [openAddRoomTrigger, setOpenAddRoomTrigger] = useState(false);
   const mainRef = useRef<HTMLElement | null>(null);
+  const viewRef = useRef<ViewKey>(view);
+  const leaveGuardRef = useRef<LeaveGuard | null>(null);
+  const setLeaveGuard = useCallback((guard: LeaveGuard | null) => {
+    leaveGuardRef.current = guard;
+  }, []);
 
-  useStaggerEntrance(mainRef, activeTab);
+  useStaggerEntrance(mainRef, view);
+
+  const showView = useCallback((next: ViewKey) => {
+    viewRef.current = next;
+    setView(next);
+    window.scrollTo(0, 0);
+  }, []);
 
   useEffect(() => {
-    if (!window.history.state?.tiffinTab) {
-      window.history.replaceState({ tiffinTab: 'rooms' }, '');
-    }
+    window.history.replaceState({ tiffinView: viewRef.current }, '');
     const onPopState = (e: PopStateEvent) => {
       if (hasOpenModal()) return;
-      const tab = e.state?.tiffinTab as TabKey | undefined;
-      if (tab && (tab === 'rooms' || tab === 'meals' || tab === 'billing' || tab === 'settings')) {
-        setActiveTab(tab);
+      const next = e.state?.tiffinView as ViewKey | undefined;
+      if (!next || next === viewRef.current) return;
+      if (leaveGuardRef.current?.(() => {
+        window.history.pushState({ tiffinView: next }, '');
+        showView(next);
+      })) {
+        // Stay here until the question about unsaved numbers is answered
+        window.history.pushState({ tiffinView: viewRef.current }, '');
+        return;
       }
+      showView(next);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [showView]);
 
-  const navigateToTab = (tab: TabKey) => {
-    if (tab !== activeTab) {
-      window.history.pushState({ tiffinTab: tab }, '');
-      setActiveTab(tab);
-    }
+  const goTo = (next: ViewKey) => {
+    if (next === viewRef.current) return;
+    const go = () => {
+      window.history.pushState({ tiffinView: next }, '');
+      showView(next);
+    };
+    if (!leaveGuardRef.current?.(go)) go();
   };
 
-  const redirectToCreateRoom = () => {
+  const openMeals = (focus: MealFocus | null) => {
+    setMealFocus(focus);
+    goTo('meals');
+  };
+
+  const openAddRoom = () => {
     setOpenAddRoomTrigger(true);
-    navigateToTab('rooms');
+    goTo('rooms');
   };
 
   const notifications = useLiveQuery(() => db.notifications.toArray(), []) ?? [];
   const unreadCount = notifications.filter((n) => {
     if (n.isRead) return false;
-    if (currentUser.role === 'admin') {
+    if (isAdmin) {
       return n.recipientRole === 'admin' || n.recipientRole === 'all';
     }
     return (
@@ -97,215 +165,174 @@ function AppShell() {
         (n.recipientRole === currentUser.role || n.recipientRole === 'customer'))
     );
   }).length;
+  const reportedPayments =
+    useLiveQuery(() => db.payments.filter((p) => p.status === 'pending').count(), []) ?? 0;
 
-  if (!ready) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#EAF2FF] text-[#0F1B2D]">
-        <div className="text-center space-y-2.5">
-          <div className="w-12 h-12 rounded-2xl bg-[#1E5BB8] text-white flex items-center justify-center mx-auto shadow-md animate-pulse">
-            <UtensilsCrossed className="w-6 h-6" />
-          </div>
-          <p className="text-sm font-semibold text-[#1E5BB8]">Loading Tiffin Ledger...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return <LoginScreen />;
-  }
-
-  if (cloudSession?.mustChangePin) {
-    return <ChangePinScreen />;
-  }
-
-  const navItems: { key: TabKey; label: string; icon: typeof Building2 }[] = [
-    { key: 'rooms', label: t.nav.rooms, icon: Building2 },
-    { key: 'meals', label: t.nav.meals, icon: UtensilsCrossed },
-    { key: 'billing', label: t.nav.billing, icon: ReceiptIndianRupee },
-    { key: 'settings', label: t.nav.settings, icon: Settings },
-  ];
-
-  const avatarInitials = currentUser.name
-    .replace(/[()]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0] ?? '')
-    .join('')
-    .toUpperCase();
-
-  const subtitle =
-    currentUser.role === 'admin'
-      ? settings.businessName
-      : currentUser.name;
+  const badges: Partial<Record<ViewKey, number>> = isAdmin
+    ? { billing: reportedPayments, more: unreadCount }
+    : {};
+  const isSubPage = isAdmin && !nav.some((item) => item.key === view);
+  const currentTab = isSubPage ? 'more' : view;
 
   return (
-    <div className="min-h-screen text-[#0F1B2D] pb-16 md:pb-10 relative">
-      <AmbientBackdrop />
-      {/* Frosted Glass Top Header */}
-      <header className="sticky top-0 z-30 bg-[#EAF2FF]/58 backdrop-blur-2xl border-b border-white/65 shadow-[0_6px_24px_-12px_rgba(18,42,76,0.14)] print:hidden">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-2.5 pb-2 flex items-center justify-between gap-2">
-          {/* Avatar + App/Account Name (Tap to Edit Profile) */}
-          <button
-            type="button"
-            onClick={() => setProfileOpen(true)}
-            title="Edit Profile"
-            className="flex items-center gap-2.5 min-w-0 text-left group"
-          >
-            <div className="w-9 h-9 rounded-full bg-[#1E5BB8]/88 backdrop-blur-md text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm ring-2 ring-white/85 group-hover:scale-105 transition">
-              {avatarInitials}
-            </div>
-            <div className="min-w-0">
-              <p className="font-bold text-sm text-[#0F1B2D] truncate leading-tight flex items-center gap-1">
-                <span className="truncate">{subtitle}</span>
-                <Edit3 className="w-3 h-3 text-[#1E5BB8] shrink-0 opacity-75" />
-              </p>
-              {!isOnline && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100/80 text-amber-800 text-[10px] font-semibold">
-                  <WifiOff className="w-3 h-3" /> {t.offlineMode}
-                </span>
-              )}
-            </div>
-          </button>
-
-          {/* Right Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <span className="hidden sm:inline-flex px-2.5 py-1 rounded-full glass-pill text-[11px] font-semibold text-[#1E5BB8]">
-              {currentUser.role === 'admin'
-                ? t.adminRole
-                : currentUser.role === 'customer'
-                  ? t.customerRole
-                  : t.memberRole}
-            </span>
-
-            {cloudMode && cloudSession && (
-              <button
-                onClick={() => syncNow()}
-                disabled={isSyncing}
-                title="Sync with Neon Postgres"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full glass-btn-sage text-xs font-semibold disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline">{isSyncing ? 'Syncing' : 'Sync'}</span>
-              </button>
-            )}
-
+    <div className="min-h-screen pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
+      <header className="sticky top-0 z-30 bg-cream border-b border-line print:hidden">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2 min-h-15 flex items-center justify-between gap-2">
+          {isSubPage ? (
             <button
-              onClick={signOut}
-              title="Sign Out"
-              aria-label="Sign Out"
-              className="p-2 rounded-full glass-btn-light text-[#4B607D] hover:text-rose-600"
+              type="button"
+              onClick={() => goTo('more')}
+              className="min-h-11 pr-3 -ml-1 inline-flex items-center gap-1 text-lg font-semibold text-terracotta-dark"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <ChevronLeft className="w-6 h-6" aria-hidden="true" /> {t.simple.back}
             </button>
+          ) : (
+            <p className="font-bold text-lg leading-tight min-w-0 truncate">
+              {isAdmin ? settings.businessName : currentUser.name}
+            </p>
+          )}
 
-            <button
-              onClick={() => setLanguage(lang === 'en' ? 'gu' : 'en')}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#1E5BB8]"
-              title="Switch English / Gujarati"
-            >
-              <Languages className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{lang === 'en' ? 'ગુજરાતી' : 'EN'}</span>
-              <span className="sm:hidden">{lang === 'en' ? 'ગુ' : 'EN'}</span>
-            </button>
-
-            {canInstall && (
-              <button
-                onClick={triggerInstall}
-                className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-full glass-btn-dark text-xs font-semibold"
-              >
-                <DownloadCloud className="w-3.5 h-3.5" />
-                {t.common.installApp}
-              </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {!isAdmin && (
+              <>
+                {cloudSession && (
+                  <HeaderButton
+                    label={t.simple.syncNow}
+                    onClick={() => void syncNow()}
+                    disabled={isSyncing}
+                  >
+                    <RefreshCw className={`w-5 h-5 ${isSyncing ? 'animate-spin' : ''}`} />
+                  </HeaderButton>
+                )}
+                <HeaderButton label={t.common.notifications} onClick={() => setNotifOpen(true)}>
+                  <Bell className="w-5 h-5" />
+                  {unreadCount > 0 && <CountBadge count={unreadCount} />}
+                </HeaderButton>
+                <HeaderButton label={t.simple.signOut} onClick={() => void signOut()}>
+                  <LogOut className="w-5 h-5" />
+                </HeaderButton>
+              </>
             )}
-
             <button
-              onClick={() => setNotifOpen(true)}
-              className="relative w-9 h-9 rounded-full glass-btn-light flex items-center justify-center text-[#0F1B2D]"
-              aria-label={t.common.notifications}
+              type="button"
+              onClick={() => void setLanguage(lang === 'en' ? 'gu' : 'en')}
+              className="min-h-11 px-3 rounded-2xl glass-btn-light text-base font-semibold inline-flex items-center gap-1.5"
             >
-              <Bell className="w-4 h-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#1E5BB8] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-[#EAF2FF]">
-                  {unreadCount}
-                </span>
-              )}
+              <Languages className="w-5 h-5" aria-hidden="true" />
+              {lang === 'en' ? 'ગુજરાતી' : 'English'}
             </button>
           </div>
         </div>
-
-        {/* Mobile Liquid Glass Pill Navigation (Rooms, Meals, Bills & Pay, Setup) */}
-        <nav className="md:hidden px-4 pb-2.5">
-          <div className="w-full liquid-glass-nav rounded-full p-1.5 grid grid-cols-4 gap-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  onClick={() => navigateToTab(item.key)}
-                  className={`flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-full transition-all duration-300 ease-out ${
-                    active
-                      ? 'liquid-glass-active text-[#133A73] font-bold'
-                      : 'text-[#3E5573] hover:text-[#133A73] font-medium'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="text-[10px] leading-tight truncate max-w-full">
-                    {item.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-
-        {/* Desktop Liquid Glass Pill Navigation */}
-        <nav className="hidden md:block max-w-5xl mx-auto px-6 pb-2.5">
-          <div className="inline-flex items-center gap-1 liquid-glass-nav p-1.5 rounded-full">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  onClick={() => navigateToTab(item.key)}
-                  className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs transition-all duration-300 ease-out ${
-                    active
-                      ? 'liquid-glass-active text-[#133A73] font-bold'
-                      : 'text-[#3E5573] hover:text-[#133A73] font-semibold'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        {!isOnline && (
+          <p className="bg-turmeric text-terracotta-dark text-base font-semibold px-4 py-2 flex items-center justify-center gap-2">
+            <WifiOff className="w-5 h-5 shrink-0" aria-hidden="true" /> {t.simple.offline}
+          </p>
+        )}
       </header>
 
-      {/* Main Content */}
-      <main ref={mainRef} className="max-w-5xl mx-auto px-4 sm:px-6 pt-3 pb-6">
-        <ErrorBoundary key={activeTab}>
-          {activeTab === 'rooms' && (
+      <main
+        ref={mainRef}
+        className={`${view === 'today' || view === 'more' ? 'max-w-2xl' : 'max-w-5xl'} mx-auto px-4 sm:px-6 pt-4 pb-6`}
+      >
+        <ErrorBoundary key={view}>
+          {view === 'today' && (
+            <TodayPage
+              setLeaveGuard={setLeaveGuard}
+              onAddRoom={openAddRoom}
+              onOpenMeal={openMeals}
+            />
+          )}
+          {view === 'more' && (
+            <MorePage
+              unreadCount={unreadCount}
+              onOpenMessages={() => setNotifOpen(true)}
+              onOpenProfile={() => setProfileOpen(true)}
+              onOpenRooms={() => goTo('rooms')}
+              onOpenMeals={() => openMeals(null)}
+              onOpenSetup={(section) => {
+                setSetupSection(section);
+                goTo('settings');
+              }}
+            />
+          )}
+          {view === 'rooms' && (
             <RoomsPage
               initialOpenAddRoom={openAddRoomTrigger}
               onClearInitialOpenAddRoom={() => setOpenAddRoomTrigger(false)}
             />
           )}
-          {activeTab === 'meals' && (
-            <MealsPage onRedirectToAddRoom={redirectToCreateRoom} />
+          {view === 'meals' && (
+            <MealsPage onRedirectToAddRoom={openAddRoom} focus={isAdmin ? mealFocus : null} />
           )}
-          {activeTab === 'billing' && <BillingPage />}
-          {activeTab === 'settings' && <SetupPage />}
+          {view === 'billing' && <BillingPage />}
+          {view === 'settings' && <SetupPage section={isAdmin ? setupSection : undefined} />}
         </ErrorBoundary>
       </main>
+
+      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-line pb-[env(safe-area-inset-bottom)] print:hidden">
+        <div className="max-w-2xl mx-auto px-2 h-19 flex items-stretch gap-1">
+          {nav.map((item) => {
+            const isCurrent = currentTab === item.key;
+            const badge = badges[item.key] ?? 0;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                aria-current={isCurrent ? 'page' : undefined}
+                onClick={() => goTo(item.key)}
+                className={`flex-1 min-w-0 my-1.5 rounded-2xl flex flex-col items-center justify-center text-base text-center leading-tight ${
+                  isCurrent
+                    ? 'bg-turmeric text-terracotta-dark font-bold'
+                    : 'text-soft-ink font-semibold'
+                }`}
+              >
+                <span className="relative">
+                  <item.icon className="w-6 h-6" aria-hidden="true" />
+                  {badge > 0 && <CountBadge count={badge} />}
+                </span>
+                {isAdmin ? <Bi text={item.text} smallClass="text-inherit" /> : item.text(t)}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       <NotificationsDrawer open={notifOpen} onClose={() => setNotifOpen(false)} />
       {profileOpen && <ProfileModal onClose={() => setProfileOpen(false)} />}
     </div>
+  );
+}
+
+function CountBadge({ count }: { count: number }) {
+  return (
+    <span className="absolute -top-1 -right-4 min-w-5 h-5 px-1 rounded-full bg-terracotta text-white text-xs font-bold flex items-center justify-center">
+      {count}
+    </span>
+  );
+}
+
+function HeaderButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+      className="relative w-11 h-11 rounded-2xl glass-btn-light flex items-center justify-center disabled:opacity-60"
+    >
+      {children}
+    </button>
   );
 }
 

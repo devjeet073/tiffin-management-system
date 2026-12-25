@@ -188,8 +188,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const dbUsers = useLiveQuery(() => db.users.toArray(), []) ?? [];
 
   const settings = dbSettings ?? DEFAULT_SETTINGS;
-  // Language is a choice per device; the business setting is only the starting value
-  const lang = language ?? settings.language;
+  // Gujarati (with small English) unless this phone chose English only
+  const lang = language ?? 'gu';
   const activeUsers = dbUsers.filter((u) => u.isActive);
 
   const cloudUser = cloudSession

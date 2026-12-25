@@ -23,7 +23,9 @@ import type {
 import { todayIso } from '../utils/dateUtils';
 import { downloadTextFile } from '../utils/exportUtils';
 
-export function SetupPage() {
+export type SetupSection = 'prices' | 'schedule' | 'backup';
+
+export function SetupPage({ section }: { section?: SetupSection }) {
   const {
     currentUser,
     settings,
@@ -47,6 +49,10 @@ export function SetupPage() {
   useEffect(() => {
     countUnsyncedRecords().then(setUnsyncedCount);
   }, [lastSyncedAt, isSyncing]);
+
+  useEffect(() => {
+    if (section) document.getElementById(`setup-${section}`)?.scrollIntoView();
+  }, [section]);
 
   const rooms = useLiveQuery(() => db.rooms.toArray(), []) ?? [];
   const schedules = useLiveQuery(() => db.recurringSchedules.toArray(), []) ?? [];
@@ -155,8 +161,9 @@ export function SetupPage() {
       {/* Admin Kitchen Settings */}
       {isAdmin && (
         <form
+          id="setup-prices"
           onSubmit={handleSaveSettings}
-          className="soft-card stagger-card p-4 sm:p-5 space-y-3"
+          className="soft-card stagger-card scroll-mt-32 p-4 sm:p-5 space-y-3"
         >
           <h3 className="text-sm font-bold text-slate-800">{t.setup.businessSettings}</h3>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -256,7 +263,7 @@ export function SetupPage() {
                   onClick={() => toggleMealActive(meal)}
                   className={`px-3 py-1 rounded-full text-xs font-semibold border ${
                     active
-                      ? 'bg-[#1E5BB8] text-white border-[#1E5BB8]'
+                      ? 'bg-[#A8431F] text-white border-[#A8431F]'
                       : 'bg-slate-50 text-slate-600 border-slate-300'
                   }`}
                 >
@@ -282,9 +289,9 @@ export function SetupPage() {
 
       {/* Recurring Schedules */}
       {!isMember && (
-        <section className="soft-card stagger-card p-4 sm:p-5 space-y-3">
+        <section id="setup-schedule" className="soft-card stagger-card scroll-mt-32 p-4 sm:p-5 space-y-3">
           <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-            <CalendarClock className="w-4 h-4 text-amber-600" />
+            <CalendarClock className="w-4 h-4 text-terracotta" />
             {t.setup.schedules}
           </h3>
           <form onSubmit={handleAddSchedule} className="grid sm:grid-cols-4 gap-2 text-xs">
@@ -331,7 +338,7 @@ export function SetupPage() {
               />
               <button
                 type="submit"
-                className="flex-1 rounded-xl bg-amber-600 text-white font-semibold px-3 py-2"
+                className="flex-1 rounded-xl bg-terracotta text-white font-semibold px-3 py-2"
               >
                 Add Schedule
               </button>
@@ -351,7 +358,7 @@ export function SetupPage() {
                       }
                       className={`px-2.5 py-1 rounded-lg border font-medium ${
                         selected
-                          ? 'bg-amber-600 text-white border-amber-600'
+                          ? 'bg-terracotta text-white border-terracotta'
                           : 'bg-slate-50 text-slate-600 border-slate-300'
                       }`}
                     >
@@ -384,7 +391,7 @@ export function SetupPage() {
                   </div>
                   <button
                     onClick={() => tiffinRepository.toggleSchedule(s.id, !s.isActive)}
-                    className="text-orange-600 font-semibold hover:underline"
+                    className="text-terracotta font-semibold hover:underline"
                   >
                     {s.isActive ? 'Pause' : 'Activate'}
                   </button>
@@ -395,18 +402,18 @@ export function SetupPage() {
       )}
 
       {/* Neon PostgreSQL Cloud Sync & Security */}
-      <section className="soft-card stagger-card p-4 sm:p-5 space-y-3">
+      <section className="soft-card stagger-card scroll-mt-32 p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Cloud className="w-4 h-4 text-[#1E5BB8]" />
-            <h3 className="text-sm font-bold text-[#0F1B2D]">
+            <Cloud className="w-4 h-4 text-[#A8431F]" />
+            <h3 className="text-sm font-bold text-[#3A2116]">
               Neon PostgreSQL Sync &amp; Multi-Phone Access
             </h3>
           </div>
           <span
-            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+            className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
               neonHealth.databaseConnected
-                ? 'bg-[#EAF2FF] text-[#16468F] border-[#C5DAFA]'
+                ? 'bg-[#FDEBCB] text-[#7A2F14] border-[#F0DFC8]'
                 : 'bg-slate-100 text-slate-600 border-slate-200'
             }`}
           >
@@ -418,14 +425,14 @@ export function SetupPage() {
           </span>
         </div>
 
-        <p className="text-xs text-[#4B607D]">
+        <p className="text-xs text-[#755B4C]">
           {cloudMode
             ? `Signed in as ${cloudSession ? `${cloudSession.user.name} (${cloudSession.user.role})` : 'Guest (Sign in from header to sync)'} • Pending local changes: ${unsyncedCount}`
             : 'Add DATABASE_URL (your Neon Postgres URL) and AUTH_SECRET in Netlify Environment Variables to sync across Aunty and Room phones. Schema is in db/schema.sql and auto-initializes on first API call.'}
         </p>
 
         {lastSyncedAt && (
-          <p className="text-[11px] text-[#1E5BB8] font-medium">
+          <p className="text-xs text-[#A8431F] font-medium">
             Last synced: {new Date(lastSyncedAt).toLocaleString()}
           </p>
         )}
@@ -459,7 +466,7 @@ export function SetupPage() {
             className="flex items-center gap-1.5"
           >
             <div className="relative">
-              <Lock className="w-3.5 h-3.5 text-[#6B809E] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Lock className="w-3.5 h-3.5 text-[#755B4C] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="password"
                 inputMode="numeric"
@@ -468,7 +475,7 @@ export function SetupPage() {
                 value={newPin}
                 onChange={(e) => setNewPin(e.target.value)}
                 placeholder="New PIN (min 4)"
-                className="rounded-full border border-[#D5E3F8] pl-8 pr-3 py-1.5 text-xs w-36"
+                className="rounded-full border border-[#F0DFC8] pl-8 pr-3 py-1.5 text-xs w-36"
               />
             </div>
             <button
@@ -478,14 +485,14 @@ export function SetupPage() {
               Update PIN
             </button>
           </form>
-          {pinMsg && <span className="text-xs text-[#1E5BB8] font-medium">{pinMsg}</span>}
+          {pinMsg && <span className="text-xs text-[#A8431F] font-medium">{pinMsg}</span>}
         </div>
       </section>
 
       {/* Phase 1 Backup & Migration Export */}
-      <section className="soft-card stagger-card p-4 sm:p-5 space-y-3">
+      <section id="setup-backup" className="soft-card stagger-card scroll-mt-32 p-4 sm:p-5 space-y-3">
         <div className="flex items-center gap-2">
-          <Database className="w-4 h-4 text-indigo-600" />
+          <Database className="w-4 h-4 text-terracotta" />
           <h3 className="text-sm font-bold text-slate-800">{t.setup.backupRestore}</h3>
         </div>
         <p className="text-xs text-slate-600">
@@ -496,7 +503,7 @@ export function SetupPage() {
         <div className="flex flex-wrap gap-2">
           <button
             onClick={handleExportBackup}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-terracotta text-white text-xs font-semibold hover:bg-terracotta-dark"
           >
             <Download className="w-3.5 h-3.5" /> {t.common.exportJson}
           </button>
@@ -537,7 +544,7 @@ export function SetupPage() {
                   await resetAndSeedDemoData();
                   setBackupMsg('Sample demo data loaded.');
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#D5E3F8] bg-[#F0F6FF] text-[#1E5BB8] text-xs font-semibold hover:bg-[#E3EEFF]"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#F0DFC8] bg-[#FFF8EE] text-[#A8431F] text-xs font-semibold hover:bg-[#FDEBCB]"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Load Sample Demo Data
               </button>

@@ -26,6 +26,27 @@ import type {
   UserAccount,
 } from '../types/domain';
 import { getWeekday, todayIso } from '../utils/dateUtils';
+import {
+  billTotals,
+  buildMealLines,
+  changeRoomBalance,
+  finalizeBill,
+  isChargeable,
+  reduceDebt,
+  refreshDraftLines,
+  roundMoney,
+} from './ledger';
+
+/** The room already has this meal on this date. The admin can choose to add another one. */
+export class DuplicateMealError extends Error {
+  readonly existing: MealEntry;
+
+  constructor(existing: MealEntry) {
+    super('This meal is already entered for this room and date.');
+    this.name = 'DuplicateMealError';
+    this.existing = existing;
+  }
+}
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -80,6 +101,94 @@ function notifyDataChanged(): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('tiffin-data-changed'));
   }
+}
+
+/** Applies a decision to a request. False when it was already decided. */
+async function decideMealRequest(
+  req: MealRequest,
+  decision: 'approved' | 'rejected',
+  actor: UserAccount,
+  reviewNotes?: string
+): Promise<boolean> {
+  return db.transaction(
+    'rw',
+    [db.mealRequests, db.mealEntries, db.balanceAdjustments, db.rooms, db.bills],
+    async () => {
+      // Checked inside the transaction so a double tap cannot credit the room twice
+      const current = await db.mealRequests.get(req.id);
+      const meal = await db.mealEntries.get(req.mealEntryId);
+      if (!meal || current?.status !== 'pending') return false;
+
+      const linkedBill = meal.billId ? await db.bills.get(meal.billId) : undefined;
+      const isFinalizedBill =
+        linkedBill && linkedBill.status !== 'draft' && linkedBill.status !== 'cancelled';
+      const ts = nowIso();
+      await db.mealRequests.update(req.id, {
+        status: decision,
+        reviewedByUserId: actor.id,
+        reviewedAt: ts,
+        reviewNotes: reviewNotes?.trim() ?? '',
+        appliesToFinalizedBillId: isFinalizedBill ? linkedBill.id : undefined,
+        updatedAt: ts,
+        syncStatus: 'local',
+      });
+
+      const change: Partial<MealEntry> = { status: 'approved' };
+      let delta = 0;
+      let auditNote = reviewNotes;
+      let reason = '';
+      if (decision === 'approved' && req.type === 'cancellation') {
+        change.status = 'cancelled';
+        delta = -meal.totalAmount;
+        reason = `Approved cancellation for billed ${meal.mealType} on ${meal.mealDate} (Bill ${linkedBill?.billNumber})`;
+      } else if (decision === 'approved') {
+        const quantity = req.requestedTotalQuantity ?? meal.totalQuantity;
+        change.totalQuantity = quantity;
+        change.memberAllocations = req.requestedMemberAllocations ?? meal.memberAllocations;
+        change.totalAmount = meal.coveredBySubscription
+          ? 0
+          : roundMoney(quantity * meal.priceSnapshot);
+        delta = roundMoney(change.totalAmount - meal.totalAmount);
+        auditNote = `Updated qty ${meal.totalQuantity} → ${quantity}`;
+        reason = `Correction on finalized bill ${linkedBill?.billNumber}: ${meal.mealType} (${meal.mealDate}) qty ${meal.totalQuantity} → ${quantity}`;
+      }
+      await db.mealEntries.update(meal.id, {
+        ...change,
+        auditTrail: [
+          ...meal.auditTrail,
+          buildAudit(`${req.type}_${decision}`, actor, auditNote),
+        ],
+        updatedAt: ts,
+        syncStatus: 'local',
+      });
+
+      if (linkedBill?.status === 'draft') {
+        await refreshDraftLines(linkedBill);
+      } else if (isFinalizedBill && delta !== 0) {
+        // The issued bill keeps its lines; the difference is a traceable adjustment
+        await db.balanceAdjustments.add({
+          ...makeBase(),
+          roomId: meal.roomId,
+          billId: linkedBill.id,
+          action: 'adjustment',
+          amount: delta,
+          reason,
+          date: todayIso(),
+          adminUserId: actor.id,
+          adminName: actor.name,
+        });
+        if (delta < 0) {
+          await reduceDebt(meal.roomId, -delta, {
+            isPayment: false,
+            preferredBillId: linkedBill.id,
+          });
+        } else {
+          await changeRoomBalance(meal.roomId, delta);
+        }
+      }
+      return true;
+    }
+  );
 }
 
 const READ_ONLY_METHODS = new Set([
@@ -582,6 +691,7 @@ const rawRepository = {
       billingUnit?: BillingUnit;
       notes?: string;
       scheduleId?: string;
+      allowDuplicate?: boolean;
     },
     actor: UserAccount
   ): Promise<MealEntry> {
@@ -618,7 +728,7 @@ const rawRepository = {
     }
 
     const isAdmin = actor.role === 'admin';
-    const totalAmount = coveredBySubscription ? 0 : totalQuantity * priceSnapshot;
+    const totalAmount = coveredBySubscription ? 0 : roundMoney(totalQuantity * priceSnapshot);
     const room = await db.rooms.get(input.roomId);
 
     const entry: MealEntry = {
@@ -646,7 +756,23 @@ const rawRepository = {
       ],
     };
 
-    await db.mealEntries.add(entry);
+    await db.transaction('rw', db.mealEntries, async () => {
+      if (!input.allowDuplicate) {
+        const existing = await db.mealEntries
+          .where('roomId')
+          .equals(input.roomId)
+          .filter(
+            (e) =>
+              e.mealDate === input.mealDate &&
+              e.mealType === input.mealType &&
+              e.status !== 'rejected' &&
+              e.status !== 'cancelled'
+          )
+          .first();
+        if (existing) throw new DuplicateMealError(existing);
+      }
+      await db.mealEntries.add(entry);
+    });
 
     if (!isAdmin) {
       await emitNotification({
@@ -697,17 +823,18 @@ const rawRepository = {
     const settings = await db.settings.get('default');
     const billingUnit: BillingUnit =
       input.billingUnit ?? (settings?.billingUnit === 'tiffin' ? 'tiffin' : 'bhakri');
-    const priceSnapshot = await this.resolveMealPrice(
-      input.roomId,
-      input.mealType,
-      input.mealDate,
-      billingUnit
-    );
-    const coveredBySubscription = await this.isMealCoveredBySubscription(
-      input.roomId,
-      input.mealType,
-      input.mealDate
-    );
+    // An edit keeps the rate the meal was entered at, even if prices have changed since
+    const priceSnapshot =
+      billingUnit === existing.billingUnit
+        ? existing.priceSnapshot
+        : await this.resolveMealPrice(input.roomId, input.mealType, input.mealDate, billingUnit);
+    const isSameMeal =
+      input.roomId === existing.roomId &&
+      input.mealType === existing.mealType &&
+      input.mealDate === existing.mealDate;
+    const coveredBySubscription = isSameMeal
+      ? existing.coveredBySubscription
+      : await this.isMealCoveredBySubscription(input.roomId, input.mealType, input.mealDate);
 
     const cleanAllocations =
       input.entryMode === 'detailed'
@@ -722,7 +849,7 @@ const rawRepository = {
       throw new Error('Total meal quantity must be greater than zero.');
     }
 
-    const totalAmount = coveredBySubscription ? 0 : totalQuantity * priceSnapshot;
+    const totalAmount = coveredBySubscription ? 0 : roundMoney(totalQuantity * priceSnapshot);
     const cleanNotes = input.notes?.trim() ?? '';
 
     const changes: string[] = [];
@@ -778,6 +905,7 @@ const rawRepository = {
   ): Promise<void> {
     const entry = await db.mealEntries.get(entryId);
     if (!entry) throw new Error('Meal entry not found');
+    if (entry.status !== 'pending') return;
     const room = await db.rooms.get(entry.roomId);
 
     const updatedAudit = [
@@ -919,115 +1047,8 @@ const rawRepository = {
     if (!entry) throw new Error('Meal entry not found');
     const room = await db.rooms.get(entry.roomId);
 
-    const linkedBill = entry.billId ? await db.bills.get(entry.billId) : undefined;
-    const isFinalizedBill =
-      linkedBill && linkedBill.status !== 'draft' && linkedBill.status !== 'cancelled';
-
-    await db.transaction(
-      'rw',
-      db.mealRequests,
-      db.mealEntries,
-      db.balanceAdjustments,
-      db.rooms,
-      async () => {
-        await db.mealRequests.update(requestId, {
-          status: decision,
-          reviewedByUserId: actor.id,
-          reviewedAt: nowIso(),
-          reviewNotes: reviewNotes?.trim() ?? '',
-          appliesToFinalizedBillId: isFinalizedBill ? linkedBill?.id : undefined,
-          updatedAt: nowIso(),
-      syncStatus: 'local',
-        });
-
-        if (req.type === 'cancellation') {
-          const nextStatus = decision === 'approved' ? 'cancelled' : 'approved';
-          await db.mealEntries.update(entry.id, {
-            status: nextStatus,
-            auditTrail: [
-              ...entry.auditTrail,
-              buildAudit(`cancellation_${decision}`, actor, reviewNotes),
-            ],
-            updatedAt: nowIso(),
-      syncStatus: 'local',
-          });
-
-          if (decision === 'approved' && isFinalizedBill && !entry.coveredBySubscription && room) {
-            const creditDelta = -entry.totalAmount;
-            await db.balanceAdjustments.add({
-              ...makeBase(),
-              roomId: room.id,
-              billId: linkedBill?.id,
-              action: 'adjustment',
-              amount: creditDelta,
-              reason: `Approved cancellation for billed ${entry.mealType} on ${entry.mealDate} (Bill ${linkedBill?.billNumber})`,
-              date: todayIso(),
-              adminUserId: actor.id,
-              adminName: actor.name,
-            });
-            await db.rooms.update(room.id, {
-              outstandingBalance: Math.max(0, room.outstandingBalance + creditDelta),
-              updatedAt: nowIso(),
-      syncStatus: 'local',
-            });
-          }
-        } else {
-          // Correction request
-          if (decision === 'approved') {
-            const newQty = req.requestedTotalQuantity ?? entry.totalQuantity;
-            const newAlloc = req.requestedMemberAllocations ?? entry.memberAllocations;
-            const newTotalAmount = entry.coveredBySubscription ? 0 : newQty * entry.priceSnapshot;
-            const deltaAmount = newTotalAmount - entry.totalAmount;
-
-            if (isFinalizedBill && room && !entry.coveredBySubscription && deltaAmount !== 0) {
-              // Preserve finalized bill immutability; apply traceable adjustment
-              await db.balanceAdjustments.add({
-                ...makeBase(),
-                roomId: room.id,
-                billId: linkedBill?.id,
-                action: 'adjustment',
-                amount: deltaAmount,
-                reason: `Correction on finalized bill ${linkedBill?.billNumber}: ${entry.mealType} (${entry.mealDate}) qty ${entry.totalQuantity} → ${newQty}`,
-                date: todayIso(),
-                adminUserId: actor.id,
-                adminName: actor.name,
-              });
-              await db.rooms.update(room.id, {
-                outstandingBalance: Math.max(0, room.outstandingBalance + deltaAmount),
-                updatedAt: nowIso(),
-      syncStatus: 'local',
-              });
-            }
-
-            await db.mealEntries.update(entry.id, {
-              status: 'approved',
-              totalQuantity: isFinalizedBill ? entry.totalQuantity : newQty,
-              memberAllocations: isFinalizedBill ? entry.memberAllocations : newAlloc,
-              totalAmount: isFinalizedBill ? entry.totalAmount : newTotalAmount,
-              auditTrail: [
-                ...entry.auditTrail,
-                buildAudit(
-                  'correction_approved',
-                  actor,
-                  isFinalizedBill
-                    ? `Adjustment created for finalized bill (${deltaAmount})`
-                    : `Updated qty ${entry.totalQuantity} → ${newQty}`
-                ),
-              ],
-              updatedAt: nowIso(),
-      syncStatus: 'local',
-            });
-          } else {
-            await db.mealEntries.update(entry.id, {
-              status: 'approved',
-              auditTrail: [...entry.auditTrail, buildAudit('correction_rejected', actor, reviewNotes)],
-              updatedAt: nowIso(),
-      syncStatus: 'local',
-            });
-          }
-        }
-      }
-    );
+    const reviewed = await decideMealRequest(req, decision, actor, reviewNotes);
+    if (!reviewed) return;
 
     await emitNotification({
       recipientRole: 'customer',
@@ -1040,6 +1061,69 @@ const rawRepository = {
   },
 
   // --- Billing ---
+  /** Admin removes a meal that is not on a bill. */
+  async cancelMealEntry(entryId: string, actor: UserAccount): Promise<void> {
+    if (actor.role !== 'admin') throw new Error('Only Admin can cancel meal entries directly.');
+    await db.transaction('rw', db.mealEntries, db.bills, async () => {
+      const entry = await db.mealEntries.get(entryId);
+      if (!entry) throw new Error('Meal entry not found.');
+      if (entry.status === 'cancelled') return;
+      if (entry.status !== 'approved') throw new Error('This meal is waiting for an answer.');
+      const bill = entry.billId ? await db.bills.get(entry.billId) : undefined;
+      if (bill && bill.status !== 'cancelled') throw new Error('This meal is already on a bill.');
+      await db.mealEntries.update(entryId, {
+        status: 'cancelled',
+        auditTrail: [...entry.auditTrail, buildAudit('meal_cancelled', actor)],
+        updatedAt: nowIso(),
+        syncStatus: 'local',
+      });
+    });
+  },
+
+  /**
+   * Admin changes a meal that is already on a bill. The bill stays as printed and the
+   * difference goes on the room's balance, exactly like an approved customer request.
+   */
+  async changeBilledMeal(
+    entryId: string,
+    input: { totalQuantity: number; memberAllocations: MemberAllocation[] },
+    actor: UserAccount
+  ): Promise<void> {
+    if (actor.role !== 'admin') throw new Error('Only Admin can change billed meals.');
+    await db.transaction(
+      'rw',
+      [db.mealRequests, db.mealEntries, db.balanceAdjustments, db.rooms, db.bills],
+      async () => {
+        const entry = await db.mealEntries.get(entryId);
+        if (!entry) throw new Error('Meal entry not found.');
+        if (entry.status !== 'approved') throw new Error('This meal is waiting for an answer.');
+        const allocations = input.memberAllocations.filter((a) => a.quantity > 0);
+        const quantity =
+          entry.entryMode === 'detailed'
+            ? allocations.reduce((sum, a) => sum + a.quantity, 0)
+            : input.totalQuantity;
+        if (quantity === entry.totalQuantity && entry.entryMode !== 'detailed') return;
+
+        const req: MealRequest = {
+          ...makeBase(),
+          type: quantity > 0 ? 'correction' : 'cancellation',
+          mealEntryId: entry.id,
+          roomId: entry.roomId,
+          reason: 'Changed by Admin',
+          originalTotalQuantity: entry.totalQuantity,
+          originalMemberAllocations: entry.memberAllocations,
+          requestedTotalQuantity: quantity > 0 ? quantity : undefined,
+          requestedMemberAllocations: quantity > 0 ? allocations : undefined,
+          status: 'pending',
+          requestedByUserId: actor.id,
+          requestedByName: actor.name,
+        };
+        await db.mealRequests.add(req);
+        await decideMealRequest(req, 'approved', actor);
+      }
+    );
+  },
+
   async generateBill(
     input: {
       roomId: string;
@@ -1053,126 +1137,117 @@ const rawRepository = {
     },
     actor: UserAccount
   ): Promise<Bill> {
-    const room = await db.rooms.get(input.roomId);
-    if (!room) throw new Error('Room not found');
-
-    const roomEntries = await db.mealEntries.where('roomId').equals(input.roomId).toArray();
-    const eligibleEntries = roomEntries.filter(
-      (e) =>
-        e.status === 'approved' &&
-        !e.billId &&
-        e.mealDate >= input.periodStart &&
-        e.mealDate <= input.periodEnd
-    );
-
-    const subs = await db.subscriptions.where('roomId').equals(input.roomId).toArray();
-    const activeSubs = subs.filter(
-      (s) =>
-        s.isActive &&
-        !s.deletedAt &&
-        s.frequency === input.frequency &&
-        s.startDate <= input.periodEnd &&
-        s.endDate >= input.periodStart
-    );
-
-    const lineItems: BillLineItem[] = [];
-    const mealTypes: MealType[] = ['breakfast', 'lunch', 'dinner'];
-
-    for (const mealType of mealTypes) {
-      const group = eligibleEntries.filter((e) => e.mealType === mealType && !e.coveredBySubscription);
-      if (group.length > 0) {
-        const qty = group.reduce((s, e) => s + e.totalQuantity, 0);
-        const amount = group.reduce((s, e) => s + e.totalAmount, 0);
-        const avgPrice = qty > 0 ? amount / qty : 0;
-        lineItems.push({
-          id: crypto.randomUUID(),
-          description: `${mealType.charAt(0).toUpperCase() + mealType.slice(1)} consumption`,
-          mealType,
-          quantity: qty,
-          unitPrice: avgPrice,
-          amount,
-          mealEntryIds: group.map((e) => e.id),
-        });
-      }
+    if (!input.periodStart || !input.periodEnd || input.periodStart > input.periodEnd) {
+      throw new Error('The bill period is not valid.');
     }
 
-    let subscriptionAmount = 0;
-    for (const sub of activeSubs) {
-      subscriptionAmount += sub.amount;
-      lineItems.push({
-        id: crypto.randomUUID(),
-        description: `Subscription: ${sub.planName} (${sub.mealTypes.join(', ')})`,
-        quantity: 1,
-        unitPrice: sub.amount,
-        amount: sub.amount,
-        mealEntryIds: [],
-      });
-    }
+    const { bill, room } = await db.transaction(
+      'rw',
+      [db.bills, db.mealEntries, db.rooms, db.subscriptions],
+      async () => {
+        const room = await db.rooms.get(input.roomId);
+        if (!room) throw new Error('Room not found');
 
-    const consumptionAmount = lineItems
-      .filter((l) => l.mealType)
-      .reduce((s, l) => s + l.amount, 0);
+        const roomEntries = await db.mealEntries.where('roomId').equals(input.roomId).toArray();
+        const eligibleEntries = roomEntries.filter(
+          (e) =>
+            isChargeable(e) &&
+            !e.billId &&
+            e.mealDate >= input.periodStart &&
+            e.mealDate <= input.periodEnd
+        );
 
-    const previousOutstanding = input.includePreviousOutstanding ? room.outstandingBalance : 0;
-    const totalPayable = Math.max(
-      0,
-      consumptionAmount + subscriptionAmount + previousOutstanding + input.discountOrAdjustment
+        const overlappingBills = await db.bills
+          .where('roomId')
+          .equals(input.roomId)
+          .filter(
+            (b) =>
+              b.status !== 'cancelled' &&
+              b.periodStart <= input.periodEnd &&
+              b.periodEnd >= input.periodStart
+          )
+          .toArray();
+        const describe = (sub: SubscriptionPlan) =>
+          `Subscription: ${sub.planName} (${sub.mealTypes.join(', ')})`;
+        const alreadyBilled = (sub: SubscriptionPlan) =>
+          overlappingBills.some((b) =>
+            b.lineItems.some((l) =>
+              l.subscriptionId
+                ? l.subscriptionId === sub.id
+                : !l.mealType && l.description === describe(sub)
+            )
+          );
+        const subs = await db.subscriptions.where('roomId').equals(input.roomId).toArray();
+        const subscriptionLines: BillLineItem[] = subs
+          .filter(
+            (s) =>
+              s.isActive &&
+              !s.deletedAt &&
+              s.frequency === input.frequency &&
+              s.startDate <= input.periodEnd &&
+              s.endDate >= input.periodStart &&
+              !alreadyBilled(s)
+          )
+          .map((sub) => ({
+            id: crypto.randomUUID(),
+            description: describe(sub),
+            subscriptionId: sub.id,
+            quantity: 1,
+            unitPrice: sub.amount,
+            amount: sub.amount,
+            mealEntryIds: [],
+          }));
+
+        const lineItems = [...buildMealLines(eligibleEntries), ...subscriptionLines];
+        if (lineItems.length === 0 && input.discountOrAdjustment === 0) {
+          throw new Error('There is nothing new to bill for this room and period.');
+        }
+
+        const previousOutstanding =
+          input.includePreviousOutstanding || room.outstandingBalance < 0
+            ? room.outstandingBalance
+            : 0;
+        const { net: _net, ...totals } = billTotals(
+          lineItems,
+          previousOutstanding,
+          input.discountOrAdjustment
+        );
+        const billSeq = String((await db.bills.count()) + 1).padStart(4, '0');
+        const draft: Bill = {
+          ...makeBase(),
+          billNumber: `TF-${todayIso().slice(0, 4)}-${billSeq}`,
+          roomId: room.id,
+          frequency: input.frequency,
+          periodStart: input.periodStart,
+          periodEnd: input.periodEnd,
+          ...totals,
+          includesPreviousOutstanding: input.includePreviousOutstanding,
+          previousOutstanding,
+          discountOrAdjustment: input.discountOrAdjustment,
+          paidAmount: 0,
+          status: 'draft',
+          lineItems,
+          adjustmentNotes: input.adjustmentNotes?.trim() ?? '',
+        };
+        await db.bills.add(draft);
+        for (const entry of eligibleEntries) {
+          await db.mealEntries.update(entry.id, {
+            billId: draft.id,
+            updatedAt: nowIso(),
+            syncStatus: 'local',
+          });
+        }
+        const bill = input.finalizeImmediately ? await finalizeBill(draft.id, actor.id) : draft;
+        return { bill, room };
+      }
     );
-
-    const existingBills = await db.bills.toArray();
-    const billSeq = String(existingBills.length + 1).padStart(4, '0');
-    const billNumber = `TF-${todayIso().slice(0, 4)}-${billSeq}`;
-
-    const bill: Bill = {
-      ...makeBase(),
-      billNumber,
-      roomId: room.id,
-      frequency: input.frequency,
-      periodStart: input.periodStart,
-      periodEnd: input.periodEnd,
-      consumptionAmount,
-      subscriptionAmount,
-      previousOutstanding,
-      discountOrAdjustment: input.discountOrAdjustment,
-      totalPayable,
-      paidAmount: 0,
-      remainingBalance: totalPayable,
-      status: input.finalizeImmediately ? 'finalized' : 'draft',
-      lineItems,
-      adjustmentNotes: input.adjustmentNotes?.trim() ?? '',
-      finalizedAt: input.finalizeImmediately ? nowIso() : undefined,
-      finalizedByUserId: input.finalizeImmediately ? actor.id : undefined,
-    };
-
-    await db.transaction('rw', db.bills, db.mealEntries, db.rooms, async () => {
-      await db.bills.add(bill);
-      for (const entry of eligibleEntries) {
-        await db.mealEntries.update(entry.id, {
-          billId: bill.id,
-          updatedAt: nowIso(),
-      syncStatus: 'local',
-        });
-      }
-      if (input.finalizeImmediately) {
-        // When previous outstanding is carried into this finalized bill, the new room balance becomes remainingBalance
-        // Otherwise keep existing outstanding plus this new bill's remainingBalance
-        const newOutstanding = input.includePreviousOutstanding
-          ? bill.remainingBalance
-          : room.outstandingBalance + bill.remainingBalance;
-        await db.rooms.update(room.id, {
-          outstandingBalance: newOutstanding,
-          updatedAt: nowIso(),
-      syncStatus: 'local',
-        });
-      }
-    });
 
     await emitNotification({
       recipientRole: 'customer',
       recipientRoomId: room.id,
       eventType: 'bill_generated',
-      title: `New Bill ${billNumber}`,
-      message: `${room.name}: ${input.frequency} bill (${input.periodStart} to ${input.periodEnd}) total ₹${totalPayable}.`,
+      title: `New Bill ${bill.billNumber}`,
+      message: `${room.name}: ${input.frequency} bill (${input.periodStart} to ${input.periodEnd}) total ₹${bill.totalPayable}.`,
       relatedId: bill.id,
     });
 
@@ -1180,28 +1255,8 @@ const rawRepository = {
   },
 
   async finalizeDraftBill(billId: string, actor: UserAccount): Promise<void> {
-    const bill = await db.bills.get(billId);
-    if (!bill || bill.status !== 'draft') return;
-    const room = await db.rooms.get(bill.roomId);
-    if (!room) return;
-
-    await db.transaction('rw', db.bills, db.rooms, async () => {
-      await db.bills.update(billId, {
-        status: 'finalized',
-        finalizedAt: nowIso(),
-        finalizedByUserId: actor.id,
-        updatedAt: nowIso(),
-      syncStatus: 'local',
-      });
-      const newOutstanding =
-        bill.previousOutstanding > 0
-          ? bill.remainingBalance
-          : room.outstandingBalance + bill.remainingBalance;
-      await db.rooms.update(room.id, {
-        outstandingBalance: newOutstanding,
-        updatedAt: nowIso(),
-      syncStatus: 'local',
-      });
+    await db.transaction('rw', db.bills, db.rooms, db.mealEntries, async () => {
+      await finalizeBill(billId, actor.id);
     });
   },
 
@@ -1219,7 +1274,7 @@ const rawRepository = {
     },
     actor: UserAccount
   ): Promise<Payment> {
-    if (input.amount <= 0) {
+    if (!Number.isFinite(input.amount) || input.amount <= 0) {
       throw new Error('Payment amount must be greater than zero.');
     }
     const isAdmin = actor.role === 'admin';
@@ -1247,7 +1302,10 @@ const rawRepository = {
     await db.transaction('rw', db.payments, db.bills, db.rooms, async () => {
       await db.payments.add(payment);
       if (isAdmin) {
-        await applyVerifiedPaymentEffect(payment);
+        await reduceDebt(payment.roomId, payment.amount, {
+          isPayment: true,
+          preferredBillId: payment.billId,
+        });
       }
     });
 
@@ -1273,7 +1331,9 @@ const rawRepository = {
     if (!payment || payment.status !== 'pending') return;
     const room = await db.rooms.get(payment.roomId);
 
-    await db.transaction('rw', db.payments, db.bills, db.rooms, async () => {
+    const reviewed = await db.transaction('rw', db.payments, db.bills, db.rooms, async () => {
+      // Checked inside the transaction so a double tap cannot count the payment twice
+      if ((await db.payments.get(paymentId))?.status !== 'pending') return false;
       await db.payments.update(paymentId, {
         status: decision,
         verifiedByUserId: actor.id,
@@ -1282,9 +1342,14 @@ const rawRepository = {
       syncStatus: 'local',
       });
       if (decision === 'verified') {
-        await applyVerifiedPaymentEffect(payment);
+        await reduceDebt(payment.roomId, payment.amount, {
+          isPayment: true,
+          preferredBillId: payment.billId,
+        });
       }
+      return true;
     });
+    if (!reviewed) return;
 
     await emitNotification({
       recipientRole: 'customer',
@@ -1306,8 +1371,14 @@ const rawRepository = {
     },
     actor: UserAccount
   ): Promise<BalanceAdjustment> {
-    const room = await db.rooms.get(input.roomId);
-    if (!room) throw new Error('Room not found');
+    if (!Number.isFinite(input.amount)) throw new Error('Enter a valid amount.');
+    const isReduction = input.action === 'waiver' || input.action === 'settlement';
+    if (isReduction && input.amount <= 0) {
+      throw new Error('The amount must be greater than zero.');
+    }
+    if (input.action === 'adjustment' && input.amount === 0) {
+      throw new Error('The adjustment cannot be zero.');
+    }
 
     const adj: BalanceAdjustment = {
       ...makeBase(),
@@ -1321,21 +1392,22 @@ const rawRepository = {
       adminName: actor.name,
     };
 
-    await db.transaction('rw', db.balanceAdjustments, db.rooms, async () => {
+    await db.transaction('rw', db.balanceAdjustments, db.rooms, db.bills, async () => {
+      const room = await db.rooms.get(input.roomId);
+      if (!room) throw new Error('Room not found');
+      if (isReduction && input.amount > room.outstandingBalance) {
+        throw new Error(
+          `This room owes ₹${Math.max(0, room.outstandingBalance)}. A waiver or settlement cannot be more than that.`
+        );
+      }
       await db.balanceAdjustments.add(adj);
-      if (input.action === 'waiver' || input.action === 'settlement') {
-        const delta = -Math.abs(input.amount);
-        await db.rooms.update(room.id, {
-          outstandingBalance: Math.max(0, room.outstandingBalance + delta),
-          updatedAt: nowIso(),
-      syncStatus: 'local',
+      if (isReduction || (input.action === 'adjustment' && input.amount < 0)) {
+        await reduceDebt(room.id, Math.abs(input.amount), {
+          isPayment: false,
+          preferredBillId: input.billId,
         });
       } else if (input.action === 'adjustment') {
-        await db.rooms.update(room.id, {
-          outstandingBalance: Math.max(0, room.outstandingBalance + input.amount),
-          updatedAt: nowIso(),
-      syncStatus: 'local',
-        });
+        await changeRoomBalance(room.id, input.amount);
       }
     });
 
@@ -1466,30 +1538,3 @@ export const tiffinRepository: typeof rawRepository = new Proxy(rawRepository, {
     };
   },
 });
-
-async function applyVerifiedPaymentEffect(payment: Payment): Promise<void> {
-  const room = await db.rooms.get(payment.roomId);
-  if (room) {
-    await db.rooms.update(room.id, {
-      outstandingBalance: Math.max(0, room.outstandingBalance - payment.amount),
-      updatedAt: nowIso(),
-      syncStatus: 'local',
-    });
-  }
-  if (payment.billId) {
-    const bill = await db.bills.get(payment.billId);
-    if (bill) {
-      const nextPaid = bill.paidAmount + payment.amount;
-      const nextRemaining = Math.max(0, bill.totalPayable - nextPaid);
-      const nextStatus =
-        nextRemaining === 0 ? 'paid' : nextPaid > 0 ? 'partially_paid' : bill.status;
-      await db.bills.update(bill.id, {
-        paidAmount: nextPaid,
-        remainingBalance: nextRemaining,
-        status: nextStatus,
-        updatedAt: nowIso(),
-      syncStatus: 'local',
-      });
-    }
-  }
-}
