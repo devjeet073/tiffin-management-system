@@ -155,6 +155,74 @@ describe('what is sent', () => {
     expect(sent[0]).toMatchObject({ body: 'Lunch 05/01', view: 'today' });
   });
 
+  describe('meals', () => {
+    const day = (back: number) =>
+      new Date(Date.now() - back * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' });
+    let clock = Date.now();
+    const meal = (extra = {}) => ({
+      id: randomUUID(), roomId: room, mealType: 'lunch', mealDate: day(0), entryMode: 'quick', totalQuantity: 2,
+      memberAllocations: [], billingUnit: 'bhakri', notes: '', status: 'approved', priceSnapshot: 25, totalAmount: 50,
+      createdByUserId: people.masi.id, createdByRole: 'admin', auditTrail: [],
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), ...extra,
+    });
+    /** What the customer's phone gets when Masi saves these */
+    const save = async (...meals: object[]) => {
+      sent.length = 0;
+      const updatedAt = new Date((clock += 10)).toISOString();
+      await call(sync, 'masi', { mealEntries: meals.map((m) => ({ ...m, updatedAt })) });
+      return sent.filter((s) => s.endpoint.endsWith('/cust'));
+    };
+
+    it('tells only that room, once, about a new, changed and removed meal', async () => {
+      const m = meal();
+      const [first] = await save(m);
+      expect(got()).toEqual(['cust: Lunch: 2 bhakri', 'kid: Lunch: 2 bhakri']);
+      expect(first).toMatchObject({ view: 'home', tag: `meal-${m.id}` });
+      expect(await save({ ...m, notes: 'x' })).toEqual([]);
+      expect(await save({ ...m, status: 'correction_requested' })).toEqual([]);
+
+      const changed = await save({ ...m, totalQuantity: 3 });
+      expect(changed).toMatchObject([{ title: 'Lunch changed: 3 bhakri', tag: first.tag }]);
+      expect(changed[0].body).toMatch(/Before: 2 bhakri\.$/);
+      expect(await save({ ...m, totalQuantity: 3 })).toEqual([]);
+
+      const removed = await save({ ...m, totalQuantity: 3, status: 'cancelled' });
+      expect(removed).toMatchObject([{ title: 'Lunch removed' }]);
+      expect(removed[0].body).toMatch(/Before: 3 bhakri\.$/);
+      expect(await save({ ...m, totalQuantity: 3, status: 'cancelled' })).toEqual([]);
+    });
+
+    it('stays quiet about old days filled in, but not when one is changed later', async () => {
+      const old = meal({ mealDate: day(5) });
+      expect(await save(old, meal({ status: 'cancelled' }))).toEqual([]);
+      expect(await save({ ...old, totalQuantity: 1 })).toMatchObject([{ title: 'Lunch changed: 1 bhakri' }]);
+    });
+
+    it('sends it once when two syncs arrive together', async () => {
+      const m = meal();
+      sent.length = 0;
+      await Promise.all([1, 2].map(() => call(sync, 'masi', { mealEntries: [m] })));
+      expect(got()).toHaveLength(2);
+    });
+
+    it("does not announce a customer's own entry as Masi's", async () => {
+      const m = meal({ mealType: 'dinner' });
+      await call(sync, 'cust', { mealEntries: [m] });
+      expect(sent).toEqual([]);
+      expect(await save({ ...m, createdByRole: 'customer' })).toEqual([]);
+    });
+
+    it('counts meals from before this version as told', async () => {
+      const m = meal();
+      await save(m);
+      await sql`ALTER TABLE meal_entries DROP COLUMN told_quantity`;
+      vi.resetModules();
+      await (await import('../netlify/functions/_db')).ensureSchema();
+      expect(await save(m)).toEqual([]);
+      expect(await save({ ...m, totalQuantity: 4 })).toMatchObject([{ title: 'Lunch changed: 4 bhakri' }]);
+    });
+  });
+
   it('tells the room about bills, payments and reminders, but not about unfinished bills', async () => {
     const p = payment({ status: 'verified' });
     const bill = (status: string) => ({

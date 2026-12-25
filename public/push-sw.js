@@ -16,6 +16,8 @@ self.addEventListener('push', (event) => {
     body: message.body || '',
     icon: '/pwa-192x192.png',
     badge: '/push-badge.png',
+    // Takes the place of an older message about the same thing, but still rings
+    ...(message.tag ? { tag: message.tag, renotify: true } : {}),
     data: { view: message.view, mealType: message.mealType, date: message.date },
   });
   // An open app gets the new data right away

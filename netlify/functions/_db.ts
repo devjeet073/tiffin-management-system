@@ -413,6 +413,23 @@ export async function ensureSchema(): Promise<void> {
   await sql`ALTER TABLE notifications ADD COLUMN IF NOT EXISTS pushed_at TIMESTAMPTZ DEFAULT NOW()`;
   await sql`ALTER TABLE notifications ALTER COLUMN pushed_at DROP DEFAULT`;
 
+  // The count a room was last told, 0 for a removed meal. Meals from before this existed count as
+  // told, in the same step that adds the column, so it happens only once.
+  await sql`
+    DO $$ BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+          AND table_name = 'meal_entries' AND column_name = 'told_quantity'
+      ) THEN
+        ALTER TABLE meal_entries ADD COLUMN IF NOT EXISTS told_quantity INTEGER;
+        UPDATE meal_entries SET told_quantity = CASE
+          WHEN deleted_at IS NOT NULL OR status IN ('cancelled', 'rejected') THEN 0
+          ELSE total_quantity END
+        WHERE status NOT IN ('pending', 'draft');
+      END IF;
+    END $$
+  `;
+
   await sql`
     CREATE TABLE IF NOT EXISTS meal_reminders_sent (
       meal_date TEXT NOT NULL,

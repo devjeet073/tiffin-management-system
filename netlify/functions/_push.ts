@@ -27,6 +27,8 @@ export interface Message {
   view: 'money' | 'today' | 'home';
   /** The meal to open on the Today page */
   meal?: { mealType: string; date: string };
+  /** A newer message with the same tag replaces the older one on the phone */
+  tag?: string;
   texts: Texts;
 }
 
@@ -127,6 +129,86 @@ export async function pushNewMessages(
   } catch (error) {
     console.error('Could not send push notifications', error);
   }
+}
+
+/**
+ * Tells a room that Masi wrote, changed or removed a meal. The meal itself is on the customer's
+ * page, so it needs no message in the app. Never throws, like pushNewMessages.
+ */
+export async function pushMealChanges(
+  meals: Row[] | undefined,
+  claims: SessionClaims
+): Promise<void> {
+  if (claims.role !== 'admin') return;
+  try {
+    const ids = (meals ?? []).map((m) => String(m?.id)).filter((id) => UUID.test(id));
+    if (ids.length === 0) return;
+    const sql = getSql();
+    // Locked and marked before sending, so two syncs at the same time cannot send it twice
+    const rows = await sql`
+      UPDATE meal_entries e SET told_quantity = c.quantity
+      FROM (
+        SELECT id, told_quantity, CASE
+          WHEN deleted_at IS NOT NULL OR status IN ('cancelled', 'rejected') THEN 0
+          ELSE total_quantity END AS quantity
+        FROM meal_entries
+        WHERE id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)::uuid)
+          AND status NOT IN ('pending', 'draft')
+        FOR UPDATE
+      ) c
+      WHERE e.id = c.id AND c.told_quantity IS DISTINCT FROM c.quantity
+      RETURNING e.id, e.room_id, e.meal_type, e.billing_unit, c.quantity,
+        c.told_quantity AS before, to_char(e.meal_date::date, 'DD/MM') AS day,
+        -- Filling in an old week, or restoring a backup, should not ring for every meal
+        e.created_by_role = 'admin' AND e.created_at > NOW() - INTERVAL '2 days'
+          AND e.meal_date::date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date - 1 AS is_new
+    `;
+    await Promise.all(
+      rows.map((m) => {
+        const isToldBefore = Number(m.before) > 0;
+        if (!isToldBefore && (!m.is_new || Number(m.quantity) === 0)) return;
+        return sendToPhones(
+          {
+            to: 'room',
+            roomId: String(m.room_id),
+            view: 'home',
+            tag: `meal-${m.id}`,
+            texts: mealTexts(m, isToldBefore),
+          },
+          claims.userId
+        );
+      })
+    );
+  } catch (error) {
+    console.error('Could not send meal notifications', error);
+  }
+}
+
+function mealTexts(m: Row, isToldBefore: boolean): Texts {
+  const meal = MEALS[m.meal_type] ?? { gu: '', en: '' };
+  const isTiffin = m.billing_unit === 'tiffin';
+  const count = (quantity: unknown) => ({
+    gu: `${quantity} ${isTiffin ? 'ટિફિન' : 'ભાખરી'}`,
+    en: `${quantity} ${isTiffin ? 'tiffin' : 'bhakri'}`,
+  });
+  const now = count(m.quantity);
+  const before = count(m.before);
+  if (!isToldBefore) {
+    return {
+      gu: { title: `${meal.gu}: ${now.gu}`, body: `માસીએ ${m.day} માટે લખ્યું. ભૂલ હોય તો જણાવો.` },
+      en: { title: `${meal.en}: ${now.en}`, body: `Masi wrote this for ${m.day}. Tap if it is wrong.` },
+    };
+  }
+  if (Number(m.quantity) === 0) {
+    return {
+      gu: { title: `${meal.gu}: કાઢી નાખ્યું`, body: `માસીએ ${m.day} માટે કાઢી નાખ્યું. પહેલાં: ${before.gu}.` },
+      en: { title: `${meal.en} removed`, body: `Masi removed this for ${m.day}. Before: ${before.en}.` },
+    };
+  }
+  return {
+    gu: { title: `${meal.gu}: હવે ${now.gu}`, body: `માસીએ ${m.day} માટે બદલ્યું. પહેલાં: ${before.gu}.` },
+    en: { title: `${meal.en} changed: ${now.en}`, body: `Masi changed this for ${m.day}. Before: ${before.en}.` },
+  };
 }
 
 /** The same news under a new id. Reminders may be repeated, but not by a double tap. */
@@ -266,7 +348,7 @@ export async function sendToPhones(message: Message, exceptUserId: string | null
       try {
         await sendNotification(
           { endpoint: phone.endpoint, keys: { p256dh: phone.p256dh, auth: phone.auth } },
-          JSON.stringify({ ...text, view: message.view, ...message.meal }),
+          JSON.stringify({ ...text, view: message.view, tag: message.tag, ...message.meal }),
           {
             vapidDetails: { subject: process.env.URL || 'https://netlify.app', ...keys },
             TTL: KEEP_SECONDS,

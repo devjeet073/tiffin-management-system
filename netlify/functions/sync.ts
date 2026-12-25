@@ -1,7 +1,7 @@
 import type { Handler } from '@netlify/functions';
 import { cleanReminders } from '../../src/utils/mealReminders';
 import { authenticate, ensureSchema, errorResponse, getSql, hasDatabaseUrl, jsonResponse } from './_db';
-import { pushNewMessages } from './_push';
+import { pushMealChanges, pushNewMessages } from './_push';
 import { isTooLarge, pushRoomUserChanges } from './_roomSync';
 import {
   type EachRow,
@@ -452,7 +452,10 @@ export const handler: Handler = async (event) => {
         }
         await pushRoomUserChanges(payload, claims, each);
       }
-      await pushNewMessages(payload.notifications, claims);
+      await Promise.all([
+        pushNewMessages(payload.notifications, claims),
+        pushMealChanges(payload.mealEntries, claims),
+      ]);
     }
 
     // Pull authoritative role-scoped state from Neon Postgres
