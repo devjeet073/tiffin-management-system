@@ -19,15 +19,15 @@ const add = (room: string, mealDate: string, totalQuantity: number, extra = {}, 
     actor
   );
 const rows = async () =>
-  Object.fromEntries((await loadTodayRows(today, 'lunch')).map((r) => [r.room.roomNumber, r]));
+  Object.fromEntries((await loadTodayRows(today, ['lunch'])).map((r) => [r.room.roomNumber, r]));
 const save = async (numbers: Record<string, number> = {}, units: Record<string, 'bhakri' | 'tiffin'> = {}) =>
   saveTodayRows(
-    (await loadTodayRows(today, 'lunch')).map((row) => ({
+    (await loadTodayRows(today, ['lunch'])).map((row) => ({
       row,
       quantity: numbers[row.room.roomNumber] ?? row.quantity,
       unit: units[row.room.roomNumber] ?? row.unit,
     })),
-    today, 'lunch', masi
+    today, masi
   );
 const stored = async (room: string): Promise<MealEntry[]> =>
   (await db.mealEntries.where('roomId').equals(ids[room]).toArray()).filter((e) => e.mealDate === today);
@@ -39,22 +39,23 @@ beforeEach(async () => {
 });
 
 describe('starting numbers', () => {
-  it('uses the last time, in its own unit, and stores nothing by itself', async () => {
+  it('offers the last time, in its own unit, but starts at 0', async () => {
     await add('101', addDaysIso(today, -3), 9);
     await add('101', yesterday, 4);
     await add('102', yesterday, 2, { billingUnit: 'tiffin' });
     const r = await rows();
-    expect(r['101']).toMatchObject({ state: 'new', quantity: 4, unit: 'bhakri', source: 'last' });
-    expect(r['102']).toMatchObject({ quantity: 2, unit: 'tiffin' });
-    expect(r['103']).toMatchObject({ quantity: 0, source: 'none' });
+    expect(r['101']).toMatchObject({ state: 'new', quantity: 0, unit: 'bhakri', usual: { quantity: 4, source: 'last' } });
+    expect(r['102']).toMatchObject({ usual: { quantity: 2 }, unit: 'tiffin' });
+    expect(r['103'].usual).toBeUndefined();
+    await save();
     expect(await stored('101')).toHaveLength(0);
   });
 
   it('ignores other meals and later dates', async () => {
     await add('101', yesterday, 7, { mealType: 'dinner' });
     await add('101', today, 3);
-    const earlier = await loadTodayRows(yesterday, 'lunch');
-    expect(earlier[0]).toMatchObject({ quantity: 0, source: 'none' });
+    const earlier = await loadTodayRows(yesterday, ['lunch']);
+    expect(earlier[0]).toMatchObject({ quantity: 0, usual: undefined });
   });
 
   it('prefers the regular schedule', async () => {
@@ -63,27 +64,39 @@ describe('starting numbers', () => {
       roomId: ids['101'], mealType: 'lunch', pattern: 'daily', weekdays: [], customDates: [],
       startDate: yesterday, defaultQuantity: 6, memberAllocations: [],
     });
-    expect((await rows())['101']).toMatchObject({ quantity: 6, source: 'schedule' });
-    await save();
+    expect((await rows())['101']).toMatchObject({ quantity: 0, usual: { quantity: 6, source: 'schedule' } });
+    await save({ '101': 6 });
     expect((await stored('101'))[0].scheduleId).toBeTruthy();
   });
 
-  it('never suggests a charge again for a room left at 0, or cancelled', async () => {
-    for (const n of ['101', '102', '103']) await add(n, yesterday, 4);
-    await save({ '102': 0 });
-    expect((await rows())['102']).toMatchObject({ quantity: 0, source: 'not_taken' });
-    await save({ '103': 0 });
-    expect((await rows())['103']).toMatchObject({ quantity: 0, source: 'not_taken' });
-    await save({ '101': 5 });
+  it('has every meal of the day for each room, and saves only the ones that were written', async () => {
+    const meals = ['breakfast', 'lunch', 'dinner'] as const;
+    for (const mealType of meals) await add('101', yesterday, 4, { mealType });
+    const day = await loadTodayRows(today, [...meals]);
+    expect(day.map((r) => `${r.room.id} ${r.mealType}`).slice(0, 4)).toEqual([
+      '101 breakfast', '101 lunch', '101 dinner', '102 breakfast',
+    ]);
+    const res = await saveTodayRows(
+      day.map((row) => ({ row, quantity: row.room.id === '101' && row.mealType !== 'dinner' ? 2 : 0, unit: row.unit })),
+      today, masi
+    );
+    expect(res).toEqual({ saved: 2, failed: [] });
+    expect((await stored('101')).map((e) => e.mealType).sort()).toEqual(['breakfast', 'lunch']);
     expect(await stored('102')).toHaveLength(0);
-    expect((await stored('103')).map((e) => e.status)).toEqual(['cancelled']);
+  });
+
+  it('removes a meal at 0 and does not write it again', async () => {
+    await add('101', today, 4);
+    await save({ '101': 0 });
+    await save();
+    expect((await stored('101')).map((e) => e.status)).toEqual(['cancelled']);
   });
 });
 
 describe('Save', () => {
   it('creates approved meals at the right price for each unit', async () => {
     const res = await save({ '101': 4, '102': 2 }, { '102': 'tiffin' });
-    expect(res).toEqual({ savedRoomIds: ['101', '102'], failed: [] });
+    expect(res).toEqual({ saved: 2, failed: [] });
     expect((await stored('101'))[0]).toMatchObject({ status: 'approved', totalAmount: 100 });
     expect((await stored('102'))[0]).toMatchObject({ billingUnit: 'tiffin', totalAmount: 170 });
     expect(await stored('103')).toHaveLength(0);
@@ -111,23 +124,23 @@ describe('Save', () => {
   });
 
   it('does not overwrite a meal that changed meanwhile, and still saves the others', async () => {
-    const list = await loadTodayRows(today, 'lunch');
+    const list = await loadTodayRows(today, ['lunch']);
     await add('101', today, 9);
     const res = await saveTodayRows(
-      list.map((row) => ({ row, quantity: 4, unit: row.unit })), today, 'lunch', masi
+      list.map((row) => ({ row, quantity: 4, unit: row.unit })), today, masi
     );
-    expect(res.failed).toEqual([{ roomId: ids['101'], reason: 'changed' }]);
-    expect(res.savedRoomIds).toHaveLength(2);
+    expect(res.failed).toEqual([{ roomId: ids['101'], mealType: 'lunch', reason: 'changed' }]);
+    expect(res.saved).toBe(2);
     expect((await stored('101')).map((e) => e.totalQuantity)).toEqual([9]);
 
-    const later = await loadTodayRows(today, 'lunch');
+    const later = await loadTodayRows(today, ['lunch']);
     await repo.updateMealEntry(
       later[1].entry!.id, { ...later[1].entry!, totalQuantity: 8 }, masi
     );
     const again = await saveTodayRows(
-      later.map((row) => ({ row, quantity: 1, unit: row.unit })), today, 'lunch', masi
+      later.map((row) => ({ row, quantity: 1, unit: row.unit })), today, masi
     );
-    expect(again.failed).toEqual([{ roomId: ids['102'], reason: 'changed' }]);
+    expect(again.failed).toEqual([{ roomId: ids['102'], mealType: 'lunch', reason: 'changed' }]);
   });
 });
 

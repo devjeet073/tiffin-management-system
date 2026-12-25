@@ -247,7 +247,7 @@ function MainScreen() {
   );
 
   return (
-    <div className="min-h-screen pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
+    <div className="min-h-screen flex flex-col pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
       {isAdmin ? (
         <header className="sticky top-0 z-30 bg-cream border-b border-line print:hidden">
           {/* On a phone the date goes under the name, because there is no room beside it */}
@@ -296,7 +296,9 @@ function MainScreen() {
       <main
         ref={mainRef}
         inert={calendarOpen}
-        className={`${NARROW_VIEWS.includes(view) ? 'max-w-2xl' : 'max-w-5xl'} mx-auto px-4 sm:px-6 pt-4 pb-6`}
+        className={`${NARROW_VIEWS.includes(view) ? 'max-w-2xl' : 'max-w-5xl'} ${
+          view === 'today' ? 'flex-1 flex flex-col' : ''
+        } w-full mx-auto px-4 sm:px-6 pt-4 pb-6`}
       >
         <div className="space-y-3 mb-3 empty:hidden print:hidden">
           <UpdateNotice />

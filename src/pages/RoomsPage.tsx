@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Building2, Edit3, Plus, UserPlus, Users, X } from 'lucide-react';
+import { Bi } from '../components/Bi';
+import { MemberSheet } from '../components/MemberSheet';
+import { DoneNotice, type SimpleTextKey } from '../components/Notice';
+import { Switch } from '../components/Switch';
 import { useApp } from '../context/useApp';
 import { db } from '../db/database';
 import { useModalBackHandler } from '../hooks/useModalBackHandler';
@@ -36,16 +40,9 @@ export function RoomsPage({
   const [editContactPhone, setEditContactPhone] = useState('');
   const [editIsActive, setEditIsActive] = useState(true);
 
-  const [addingMemberRoomId, setAddingMemberRoomId] = useState<string | null>(null);
-  const [newMemberName, setNewMemberName] = useState('');
-  const [newMemberPhone, setNewMemberPhone] = useState('');
-  const [newMemberCanLogin, setNewMemberCanLogin] = useState(false);
-
-  const [editingMember, setEditingMember] = useState<RoomMember | null>(null);
-  const [editMemberName, setEditMemberName] = useState('');
-  const [editMemberPhone, setEditMemberPhone] = useState('');
-  const [editMemberCanLogin, setEditMemberCanLogin] = useState(false);
-  const [editMemberActive, setEditMemberActive] = useState(true);
+  const [openMember, setOpenMember] = useState<{ roomId: string; member?: RoomMember } | null>(null);
+  const [done, setDone] = useState<SimpleTextKey | null>(null);
+  const hideDone = useCallback(() => setDone(null), []);
 
   useEffect(() => {
     if (initialOpenAddRoom) {
@@ -53,9 +50,7 @@ export function RoomsPage({
     }
   }, [initialOpenAddRoom, onClearInitialOpenAddRoom]);
 
-  useModalBackHandler(Boolean(addingMemberRoomId), () => setAddingMemberRoomId(null));
   useModalBackHandler(Boolean(editingRoom), () => setEditingRoom(null));
-  useModalBackHandler(Boolean(editingMember), () => setEditingMember(null));
 
   const visibleRooms = isAdmin
     ? rooms
@@ -70,14 +65,6 @@ export function RoomsPage({
     setEditIsActive(room.isActive);
   };
 
-  const openEditMemberModal = (member: RoomMember) => {
-    setEditingMember(member);
-    setEditMemberName(member.name);
-    setEditMemberPhone(member.phone ?? '');
-    setEditMemberCanLogin(member.canLogin);
-    setEditMemberActive(member.isActive);
-  };
-
   const handleSaveRoomEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRoom || !editRoomNumber.trim() || !editPrimaryName.trim()) return;
@@ -89,18 +76,6 @@ export function RoomsPage({
       isActive: editIsActive,
     });
     setEditingRoom(null);
-  };
-
-  const handleSaveMemberEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingMember || !editMemberName.trim()) return;
-    await tiffinRepository.updateRoomMember(editingMember.id, {
-      name: editMemberName,
-      phone: editMemberPhone,
-      canLogin: editMemberCanLogin,
-      isActive: editMemberActive,
-    });
-    setEditingMember(null);
   };
 
   const handleCreateRoom = async (e: React.FormEvent) => {
@@ -126,21 +101,6 @@ export function RoomsPage({
     setContactPhone('');
     setExtraMembersText('');
     setShowAddRoom(false);
-  };
-
-  const handleAddMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!addingMemberRoomId || !newMemberName.trim()) return;
-    await tiffinRepository.addRoomMember({
-      roomId: addingMemberRoomId,
-      name: newMemberName,
-      phone: newMemberPhone,
-      canLogin: newMemberCanLogin,
-    });
-    setAddingMemberRoomId(null);
-    setNewMemberName('');
-    setNewMemberPhone('');
-    setNewMemberCanLogin(false);
   };
 
   return (
@@ -242,7 +202,7 @@ export function RoomsPage({
 
       <div className="grid md:grid-cols-2 gap-4">
         {visibleRooms.map((room) => {
-          const roomMembers = members.filter((m) => m.roomId === room.id);
+          const roomMembers = members.filter((m) => m.roomId === room.id && !m.deletedAt);
           return (
             <div
               key={room.id}
@@ -294,7 +254,7 @@ export function RoomsPage({
                   </span>
                   {!isMember && (
                     <button
-                      onClick={() => setAddingMemberRoomId(room.id)}
+                      onClick={() => setOpenMember({ roomId: room.id })}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full glass-btn-light text-xs font-semibold text-[#A8431F]"
                     >
                       <UserPlus className="w-3.5 h-3.5" /> {t.rooms.addMember}
@@ -325,12 +285,12 @@ export function RoomsPage({
                       )}
                       {!isMember && (
                         <button
-                          onClick={() => openEditMemberModal(m)}
+                          onClick={() => setOpenMember({ roomId: room.id, member: m })}
                           title={`Edit ${m.name}`}
                           aria-label={`Edit ${m.name}`}
-                          className="p-0.5 rounded-full text-[#A8431F] hover:bg-white/70"
+                          className="p-2.5 -m-2 rounded-full text-[#A8431F] hover:bg-white/70"
                         >
-                          <Edit3 className="w-3 h-3" />
+                          <Edit3 className="w-4 h-4" />
                         </button>
                       )}
                     </div>
@@ -414,14 +374,11 @@ export function RoomsPage({
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-[#755B4C]">
-              <input
-                type="checkbox"
-                checked={editIsActive}
-                onChange={(e) => setEditIsActive(e.target.checked)}
-              />
-              Room is Active
-            </label>
+            <div className="soft-card overflow-hidden">
+              <Switch isOn={editIsActive} onChange={setEditIsActive}>
+                <Bi text={(x) => x.simple.roomOpen} />
+              </Switch>
+            </div>
 
             <div className="flex justify-end gap-2 pt-1">
               <button
@@ -442,145 +399,17 @@ export function RoomsPage({
         </div>
       )}
 
-      {/* Edit Member Modal */}
-      {editingMember && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setEditingMember(null);
+      {openMember && (
+        <MemberSheet
+          {...openMember}
+          onClose={() => setOpenMember(null)}
+          onDone={(textKey) => {
+            setOpenMember(null);
+            setDone(textKey);
           }}
-          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
-        >
-          <form
-            onSubmit={handleSaveMemberEdit}
-            className="glass-modal rounded-[24px] max-w-sm w-full p-5 space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <h4 className="font-bold text-[#3A2116]">Edit Member</h4>
-              <button
-                type="button"
-                onClick={() => setEditingMember(null)}
-                className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#3A2116]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#755B4C] mb-1">
-                Member Name
-              </label>
-              <input
-                required
-                value={editMemberName}
-                onChange={(e) => setEditMemberName(e.target.value)}
-                className="w-full rounded-2xl glass-input px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#755B4C] mb-1">
-                {t.rooms.phone}
-              </label>
-              <input
-                value={editMemberPhone}
-                onChange={(e) => setEditMemberPhone(e.target.value)}
-                placeholder="Phone (optional)"
-                className="w-full rounded-2xl glass-input px-3 py-2 text-sm"
-              />
-            </div>
-
-            {!editingMember.isPrimary && (
-              <div className="space-y-2 pt-1">
-                <label className="flex items-center gap-2 text-xs text-[#755B4C]">
-                  <input
-                    type="checkbox"
-                    checked={editMemberCanLogin}
-                    onChange={(e) => setEditMemberCanLogin(e.target.checked)}
-                  />
-                  Allow Member Login (First PIN: 1234)
-                </label>
-                <label className="flex items-center gap-2 text-xs text-[#755B4C]">
-                  <input
-                    type="checkbox"
-                    checked={editMemberActive}
-                    onChange={(e) => setEditMemberActive(e.target.checked)}
-                  />
-                  Member is Active
-                </label>
-              </div>
-            )}
-
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setEditingMember(null)}
-                className="px-4 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#3A2116]"
-              >
-                {t.common.cancel}
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 rounded-full glass-btn-sage text-xs font-semibold"
-              >
-                {t.common.save}
-              </button>
-            </div>
-          </form>
-        </div>
+        />
       )}
-
-      {/* Add Member Modal */}
-      {addingMemberRoomId && (
-        <div
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setAddingMemberRoomId(null);
-          }}
-          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
-        >
-          <form
-            onSubmit={handleAddMember}
-            className="glass-modal rounded-[24px] max-w-sm w-full p-5 space-y-3"
-          >
-            <h4 className="font-bold text-[#3A2116]">{t.rooms.addMember}</h4>
-            <input
-              required
-              placeholder="Member name"
-              value={newMemberName}
-              onChange={(e) => setNewMemberName(e.target.value)}
-              className="w-full rounded-2xl glass-input px-3 py-2 text-sm"
-            />
-            <input
-              placeholder="Phone (optional)"
-              value={newMemberPhone}
-              onChange={(e) => setNewMemberPhone(e.target.value)}
-              className="w-full rounded-2xl glass-input px-3 py-2 text-sm"
-            />
-            <label className="flex items-center gap-2 text-xs text-[#755B4C]">
-              <input
-                type="checkbox"
-                checked={newMemberCanLogin}
-                onChange={(e) => setNewMemberCanLogin(e.target.checked)}
-              />
-              Create optional read-only member account
-            </label>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setAddingMemberRoomId(null)}
-                className="px-4 py-1.5 rounded-full glass-btn-light text-xs font-semibold text-[#3A2116]"
-              >
-                {t.common.cancel}
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 rounded-full glass-btn-dark text-xs font-semibold"
-              >
-                {t.common.save}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      <DoneNotice textKey={done} onHide={hideDone} />
     </div>
   );
 }

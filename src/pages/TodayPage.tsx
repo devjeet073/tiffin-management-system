@@ -4,16 +4,12 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Coffee,
-  CookingPot,
   Plus,
-  Repeat2,
-  Soup,
 } from 'lucide-react';
 import { Bi } from '../components/Bi';
 import { BilledMealSheet } from '../components/BilledMealSheet';
+import { RoomMealsCard, type RowEdit } from '../components/RoomMealsCard';
 import { Sheet } from '../components/Sheet';
-import { Stepper } from '../components/Stepper';
 import { useApp } from '../context/useApp';
 import { useSwipe } from '../hooks/useSwipe';
 import { getT, mealLabel, unitLabel } from '../i18n/translations';
@@ -35,10 +31,8 @@ import {
   getDefaultMealTypeForTime,
   todayIso,
 } from '../utils/dateUtils';
-import { roomPerson } from '../utils/roomUtils';
 import type { MealFocus } from './MealsPage';
 
-const MEAL_ICONS = { breakfast: Coffee, lunch: Soup, dinner: CookingPot };
 /** Lets a closing sheet finish its history step before the page changes */
 const SHEET_CLOSE_MS = 60;
 /** A meal opened from a notification stays, although the app only just came on screen */
@@ -46,9 +40,10 @@ const KEEP_OPENED_MS = 5000;
 const DAY_BUTTON =
   'min-h-14 px-2 py-1.5 rounded-2xl glass-btn-light flex items-center gap-1 disabled:opacity-40';
 
-type Edit = { quantity?: number; unit?: BillingUnit };
 type SimpleTextKey = keyof ReturnType<typeof getT>['simple'];
 type Question = { kind: 'leave'; go: () => void } | { kind: 'remove'; then?: () => void };
+
+const rowKey = (row: TodayRow) => `${row.room.id}|${row.mealType}`;
 
 /** Asks before leaving with unsaved numbers. Returns true when it takes over. */
 export type LeaveGuard = (go: () => void) => boolean;
@@ -59,7 +54,7 @@ export function TodayPage({
   onAddRoom,
   onOpenMeal,
 }: {
-  /** The meal to open first, from a tapped reminder */
+  /** The day and meal to open first, from a tapped reminder */
   start?: { mealType: MealType; date: string };
   setLeaveGuard: (guard: LeaveGuard | null) => void;
   onAddRoom: () => void;
@@ -67,9 +62,9 @@ export function TodayPage({
 }) {
   const { currentUser, settings, lang, t } = useApp();
   const [chosenDate, setChosenDate] = useState<string | null>(start?.date ?? null);
-  const [chosenMeal, setChosenMeal] = useState<MealType | null>(start?.mealType ?? null);
+  const [askedMeal, setAskedMeal] = useState(start);
   const [openedAt] = useState(() => Date.now());
-  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [edits, setEdits] = useState<Record<string, RowEdit>>({});
   const [failures, setFailures] = useState<Record<string, 'changed' | 'error'>>({});
   const [message, setMessage] = useState<{ key: SimpleTextKey; ok: boolean } | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
@@ -79,19 +74,25 @@ export function TodayPage({
 
   const today = todayIso();
   const date = chosenDate ?? today;
-  const mealType = chosenMeal ?? getDefaultMealTypeForTime(settings.activeMealTypes);
-  const sheetKey = `${date}|${mealType}`;
+  const mealTypes = settings.activeMealTypes;
+  const mealNow =
+    askedMeal?.date === date
+      ? askedMeal.mealType
+      : date === today
+        ? getDefaultMealTypeForTime(mealTypes)
+        : null;
+  const sheetKey = `${date}|${mealTypes.join()}`;
 
   const sheet = useLiveQuery(
-    async () => ({ key: `${date}|${mealType}`, rows: await loadTodayRows(date, mealType) }),
-    [date, mealType]
+    async () => ({ key: sheetKey, rows: await loadTodayRows(date, mealTypes) }),
+    [sheetKey]
   );
-  // While another meal loads, the previous meal's rows must not be shown or saved
+  // While another day loads, the previous day's rows must not be shown or saved
   const rows = sheet?.key === sheetKey ? sheet.rows : undefined;
   const reports = useLiveQuery(loadMistakeReports, []) ?? [];
 
   const changes: RowChange[] = (rows ?? []).map((row) => {
-    const edit = row.lock ? undefined : edits[row.room.id];
+    const edit = row.lock ? undefined : edits[rowKey(row)];
     return {
       row,
       quantity: edit?.quantity ?? row.quantity,
@@ -118,7 +119,7 @@ export function TodayPage({
       if (document.visibilityState !== 'visible' || isDirty || savingRef.current) return;
       if (start && Date.now() - openedAt < KEEP_OPENED_MS) return;
       setChosenDate(null);
-      setChosenMeal(null);
+      setAskedMeal(undefined);
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
@@ -130,11 +131,10 @@ export function TodayPage({
     setMessage(null);
   };
 
-  const show = (next: { date?: string; mealType?: MealType }) => {
+  const show = (next: string) => {
     const go = () => {
       clearEdits();
-      setChosenDate(next.date ?? date);
-      setChosenMeal(next.mealType ?? mealType);
+      setChosenDate(next);
     };
     if (!guard(go)) go();
   };
@@ -142,11 +142,11 @@ export function TodayPage({
   const { area, contentRef } = useSwipe({
     position: date,
     canGo: (step) => step < 0 || date < today,
-    onGo: (step) => show({ date: addDaysIso(date, step) }),
+    onGo: (step) => show(addDaysIso(date, step)),
   });
 
-  const edit = (roomId: string, change: Edit) => {
-    setEdits((prev) => ({ ...prev, [roomId]: { ...prev[roomId], ...change } }));
+  const edit = (key: string, change: RowEdit) => {
+    setEdits((prev) => ({ ...prev, [key]: { ...prev[key], ...change } }));
     setMessage(null);
   };
 
@@ -159,11 +159,11 @@ export function TodayPage({
       Object.fromEntries(
         changes
           .filter((c) => !c.row.lock)
-          .map((c) => [c.row.room.id, { quantity: c.quantity, unit: c.unit }])
+          .map((c) => [rowKey(c.row), { quantity: c.quantity, unit: c.unit }])
       )
     );
-    const result = await saveTodayRows(changes, date, mealType, currentUser);
-    const failed = Object.fromEntries(result.failed.map((f) => [f.roomId, f.reason]));
+    const result = await saveTodayRows(changes, date, currentUser);
+    const failed = Object.fromEntries(result.failed.map((f) => [`${f.roomId}|${f.mealType}`, f.reason]));
     setEdits((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => failed[id])));
     setFailures(failed);
     savingRef.current = false;
@@ -189,42 +189,60 @@ export function TodayPage({
     else void store(then);
   };
 
+  /** Meals that need more than − and + open in a form of their own */
+  const openRow = (row: TodayRow) => {
+    if (row.lock === 'billed') {
+      setBilledRow(row);
+      return;
+    }
+    const go = () =>
+      onOpenMeal({
+        roomId: row.room.id,
+        mealType: row.mealType,
+        entryId: row.lock === 'split' ? row.entry?.id : undefined,
+      });
+    if (!guard(go)) go();
+  };
+
   /** Runs after the open sheet has closed */
   const closeThen = (action: () => void) => {
     setQuestion(null);
     window.setTimeout(action, SHEET_CLOSE_MS);
   };
 
-  const totals = (['bhakri', 'tiffin'] as BillingUnit[])
-    .map((unit) => ({
-      unit,
-      count: changes.filter((c) => c.unit === unit).reduce((sum, c) => sum + c.quantity, 0),
-    }))
-    .filter((x) => x.count > 0)
-    .map((x) => `${x.count} ${unitLabel(x.unit, lang)}`)
-    .join(', ');
-
+  const rooms = [...new Map(changes.map((c) => [c.row.room.id, c.row.room])).values()];
+  const totals = mealTypes.map((mealType) => ({
+    mealType,
+    text: (['bhakri', 'tiffin'] as BillingUnit[])
+      .map((unit) => ({
+        unit,
+        count: changes
+          .filter((c) => c.row.mealType === mealType && c.unit === unit)
+          .reduce((sum, c) => sum + c.quantity, 0),
+      }))
+      .filter((x) => x.count > 0)
+      .map((x) => `${x.count} ${unitLabel(x.unit, lang)}`)
+      .join(' + '),
+  }));
 
   return (
-    <div className="space-y-3 pb-36">
+    <div className="flex-1 flex flex-col space-y-3">
       {reports.map((report) => (
         <MistakeCard key={report.request.id} report={report} />
       ))}
 
-      {/* The top bar and the chosen meal button already show this */}
-      <h1 className="sr-only">
-        {mealLabel(mealType, lang)}, {formatDisplayDate(date, lang)}
-      </h1>
+      {/* The top bar already shows this */}
+      <h1 className="sr-only">{formatDisplayDate(date, lang)}</h1>
 
-      {/* Reaches the screen edges and a good way down, so there is room for a finger */}
+      {/* Fills the screen down to the Save button, so a finger can swipe anywhere */}
       <div
         {...area}
-        className="-mx-4 px-4 sm:-mx-6 sm:px-6 min-h-[55vh] overflow-x-clip touch-pan-y space-y-3"
+        className="-mx-4 px-4 sm:-mx-6 sm:px-6 flex-1 pb-36 overflow-x-clip touch-pan-y space-y-3"
       >
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={() => show({ date: addDaysIso(date, -1) })}
+            onClick={() => show(addDaysIso(date, -1))}
             className={`${DAY_BUTTON} justify-start text-left`}
           >
             <ChevronLeft className="w-6 h-6 shrink-0" aria-hidden="true" />
@@ -234,38 +252,13 @@ export function TodayPage({
           <button
             type="button"
             disabled={date >= today}
-            onClick={() => show({ date: addDaysIso(date, 1) })}
+            onClick={() => show(addDaysIso(date, 1))}
             className={`${DAY_BUTTON} justify-end text-right`}
           >
             <DayLabel label={t.simple.dayAfter} date={addDaysIso(date, 1)} />
             <ChevronRight className="w-6 h-6 shrink-0" aria-hidden="true" />
           </button>
         </div>
-
-        {settings.activeMealTypes.length > 1 && (
-          <div className="flex gap-2">
-            {settings.activeMealTypes.map((meal) => {
-              const Icon = MEAL_ICONS[meal];
-              const isCurrent = meal === mealType;
-              return (
-                <button
-                  key={meal}
-                  type="button"
-                  aria-pressed={isCurrent}
-                  onClick={() => !isCurrent && show({ mealType: meal })}
-                  className={`flex-1 min-h-16 px-1 py-2 rounded-2xl text-base font-semibold leading-tight flex flex-col items-center justify-center gap-1 ${
-                    isCurrent
-                      ? 'bg-white border-2 border-terracotta text-terracotta-dark'
-                      : 'glass-btn-light'
-                  }`}
-                >
-                  <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  {mealLabel(meal, lang)}
-                </button>
-              );
-            })}
-          </div>
-        )}
 
         <div ref={contentRef} className="space-y-3">
           {/* The top bar shows today's date, so another day must be clear before Masi writes */}
@@ -292,33 +285,39 @@ export function TodayPage({
             </section>
           )}
 
-          <ul className="space-y-2.5">
-            {changes.map((change) => (
-              <RoomRow
-                key={change.row.room.id}
-                change={change}
-                isChanged={
-                  change.quantity !== change.row.quantity || change.unit !== change.row.unit
-                }
-                failure={failures[change.row.room.id]}
-                onEdit={(next) => !savingRef.current && edit(change.row.room.id, next)}
-                onOpen={() => {
-                  const { row } = change;
-                  if (row.lock === 'billed') {
-                    setBilledRow(row);
-                    return;
-                  }
-                  const go = () =>
-                    onOpenMeal({
-                      roomId: row.room.id,
-                      mealType,
-                      entryId: row.lock === 'split' ? row.entry?.id : undefined,
-                    });
-                  if (!guard(go)) go();
-                }}
+          <ul className="space-y-3">
+            {rooms.map((room) => (
+              <RoomMealsCard
+                key={room.id}
+                room={room}
+                mealNow={mealNow}
+                rows={changes.filter((c) => c.row.room.id === room.id).map((change) => ({
+                  change,
+                  isChanged:
+                    change.quantity !== change.row.quantity || change.unit !== change.row.unit,
+                  failure: failures[rowKey(change.row)],
+                  onEdit: (next) => !savingRef.current && edit(rowKey(change.row), next),
+                  onOpen: () => openRow(change.row),
+                }))}
               />
             ))}
           </ul>
+
+          {rooms.length > 1 && totals.some((x) => x.text) && (
+            <section className="soft-card px-4 py-3">
+              <h2 className="text-lg font-bold">
+                <Bi text={(x) => x.simple.total} />
+              </h2>
+              <dl className="mt-1 text-lg">
+                {totals.map(({ mealType, text }) => (
+                  <div key={mealType} className="flex justify-between gap-3 py-0.5">
+                    <dt>{mealLabel(mealType, lang)}</dt>
+                    <dd className="font-semibold tabular-nums">{text || 0}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
         </div>
       </div>
 
@@ -345,7 +344,7 @@ export function TodayPage({
             >
               {saving
                 ? t.simple.saving
-                : `${t.simple.save}${lang === 'gu' ? ' Save' : ''}${totals && ` · ${totals}`}`}
+                : `${t.simple.save}${lang === 'gu' ? ' Save' : ''}`}
             </button>
           </div>
         </div>
@@ -379,8 +378,8 @@ export function TodayPage({
         <Sheet title={<Bi text={(x) => x.simple.removeTitle} />} onClose={() => setQuestion(null)}>
           <ul className="space-y-1 text-lg font-semibold">
             {removed.map(({ row }) => (
-              <li key={row.room.id}>
-                {row.room.name} · {row.quantity} {unitLabel(row.unit, lang)}
+              <li key={rowKey(row)}>
+                {row.room.name} · {mealLabel(row.mealType, lang)} · {row.quantity} {unitLabel(row.unit, lang)}
               </li>
             ))}
           </ul>
@@ -422,121 +421,6 @@ function DayLabel({ label, date }: { label: string; date: string }) {
       <span className="block text-base">{label}</span>
       <span className="block text-lg font-bold">{formatShortDate(date, lang)}</span>
     </span>
-  );
-}
-
-function RoomRow({
-  change,
-  isChanged,
-  failure,
-  onEdit,
-  onOpen,
-}: {
-  change: RowChange;
-  isChanged: boolean;
-  failure?: 'changed' | 'error';
-  onEdit: (edit: Edit) => void;
-  onOpen: () => void;
-}) {
-  const { lang, t } = useApp();
-  const { row, quantity, unit } = change;
-  const { room, lock } = row;
-  const isSaved = row.state === 'saved' && !isChanged;
-  const isSuggestion = row.state === 'new' && !isChanged;
-
-  let status = '';
-  if (lock === 'request') status = t.simple.answerAbove;
-  else if (lock === 'multiple') status = t.simple.twice;
-  else if (lock === 'billed') status = t.simple.onBill;
-  else if (lock === 'split') {
-    status = row.state === 'pending' ? `${t.simple.split} · ${t.simple.waiting}` : t.simple.split;
-  }
-  else if (row.state === 'pending') status = t.simple.waiting;
-  else if (isSuggestion && row.source === 'last') status = t.simple.lastTime;
-  else if (isSuggestion && row.source === 'schedule') status = t.simple.schedule;
-  else if (isSuggestion && row.source === 'not_taken') status = t.simple.notTaken;
-
-  const canOpen = lock && lock !== 'request';
-  const person = roomPerson(room);
-
-  const main = (
-    <>
-      <span
-        className={`w-12 h-12 px-1 rounded-2xl flex items-center justify-center text-base font-bold shrink-0 overflow-hidden ${
-          isSaved ? 'bg-leaf-tint text-leaf' : 'bg-turmeric text-terracotta-dark'
-        }`}
-      >
-        {room.roomNumber}
-      </span>
-      <span className="min-w-0 flex-1 text-left">
-        <span className="block text-lg font-semibold leading-tight break-words">{person}</span>
-        {lock && (
-          <span className="block text-base text-soft-ink leading-tight">
-            {unitLabel(unit, lang)} · {status}
-          </span>
-        )}
-        {canOpen && (
-          <span className="block text-base font-semibold text-terracotta leading-tight">
-            {t.simple.tapToChange}
-          </span>
-        )}
-      </span>
-    </>
-  );
-
-  return (
-    <li className={`soft-card p-3 ${failure ? 'border-rose-600!' : ''}`}>
-      {lock ? (
-        <button
-          type="button"
-          disabled={!canOpen}
-          onClick={onOpen}
-          className="w-full flex items-center gap-3"
-        >
-          {main}
-          <span className="text-[26px] font-bold tabular-nums pr-3">{quantity}</span>
-        </button>
-      ) : (
-        <>
-          <div className="flex items-center gap-3">
-            {main}
-            <Stepper
-              label={person}
-              value={quantity}
-              muted={isSuggestion}
-              onChange={(value) => onEdit({ quantity: value })}
-            />
-          </div>
-          <div className="-mb-2 pl-15 flex items-center justify-between gap-2 min-h-11 text-base">
-            {row.state === 'new' ? (
-              <button
-                type="button"
-                title={t.simple.switchUnit}
-                onClick={() => onEdit({ unit: unit === 'bhakri' ? 'tiffin' : 'bhakri' })}
-                className="min-h-11 inline-flex items-center gap-1.5 font-semibold text-terracotta-dark"
-              >
-                {unitLabel(unit, lang)}
-                <Repeat2 className="w-4 h-4" aria-hidden="true" />
-              </button>
-            ) : (
-              <span className="text-soft-ink">{unitLabel(unit, lang)}</span>
-            )}
-            {isSaved ? (
-              <span className="inline-flex items-center gap-1 font-semibold text-leaf">
-                <CheckCircle2 className="w-5 h-5" aria-hidden="true" /> {t.simple.saved}
-              </span>
-            ) : (
-              <span className="text-soft-ink">{status}</span>
-            )}
-          </div>
-        </>
-      )}
-      {failure && (
-        <p className="text-base font-semibold text-rose-800">
-          {failure === 'changed' ? t.simple.failedChanged : t.simple.failedError}
-        </p>
-      )}
-    </li>
   );
 }
 

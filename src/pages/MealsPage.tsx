@@ -22,6 +22,7 @@ import type {
   MealType,
   MemberAllocation,
   RecurringSchedule,
+  RoomMember,
 } from '../types/domain';
 import {
   formatCurrency,
@@ -53,6 +54,10 @@ export interface MealFocus {
   mealType: MealType;
   entryId?: string;
 }
+
+/** Someone who left stays on their old meals, or changing such a meal would drop their number */
+const isOnMeal = (member: RoomMember, entry: MealEntry | null) =>
+  member.isActive || Boolean(entry?.memberAllocations.some((a) => a.memberId === member.id));
 
 export function MealsPage({
   initialComposerMealType,
@@ -127,7 +132,7 @@ export function MealsPage({
   const effectiveRoomId = isAdmin
     ? selectedRoomId || activeRooms[0]?.id || ''
     : currentUser.roomId ?? '';
-  const roomMembers = members.filter((m) => m.roomId === effectiveRoomId && m.isActive);
+  const roomMembers = members.filter((m) => m.roomId === effectiveRoomId && isOnMeal(m, editingEntry));
 
   useEffect(() => {
     if (!effectiveRoomId) return;
@@ -190,7 +195,7 @@ export function MealsPage({
     setEntryMode(entry.entryMode);
     setEntryBillingUnit(entry.billingUnit === 'tiffin' ? 'tiffin' : 'bhakri');
     setQuickTotalInput(String(entry.totalQuantity));
-    const rMembers = allMembers.filter((m) => m.roomId === entry.roomId && m.isActive);
+    const rMembers = allMembers.filter((m) => m.roomId === entry.roomId && isOnMeal(m, entry));
     const map: Record<string, string> = {};
     for (const m of rMembers) {
       const found = entry.memberAllocations.find((a) => a.memberId === m.id);
@@ -272,7 +277,7 @@ export function MealsPage({
     setCorrectTarget(entry);
     setCorrectReason('');
     setCorrectQuickQtyInput(String(entry.totalQuantity));
-    const rMembers = members.filter((m) => m.roomId === entry.roomId && m.isActive);
+    const rMembers = members.filter((m) => m.roomId === entry.roomId && isOnMeal(m, entry));
     const map: Record<string, string> = {};
     for (const m of rMembers) {
       const found = entry.memberAllocations.find((a) => a.memberId === m.id);
@@ -294,7 +299,7 @@ export function MealsPage({
   const isCorrectionQtyChanged = (() => {
     if (!correctTarget) return false;
     if (correctTarget.entryMode === 'detailed') {
-      const rMembers = members.filter((m) => m.roomId === correctTarget.roomId && m.isActive);
+      const rMembers = members.filter((m) => m.roomId === correctTarget.roomId && isOnMeal(m, correctTarget));
       const total = rMembers.reduce((s, m) => s + (Number(correctAllocMap[m.id]) || 0), 0);
       if (total <= 0) return false;
       return rMembers.some((m) => {
@@ -309,7 +314,7 @@ export function MealsPage({
   const submitCorrection = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!correctTarget || !isCorrectionQtyChanged) return;
-    const rMembers = members.filter((m) => m.roomId === correctTarget.roomId && m.isActive);
+    const rMembers = members.filter((m) => m.roomId === correctTarget.roomId && isOnMeal(m, correctTarget));
     const hasMemberAllocs = correctTarget.entryMode === 'detailed' && rMembers.length > 0;
     const requestedAllocations: MemberAllocation[] = hasMemberAllocs
       ? rMembers
@@ -1002,7 +1007,7 @@ export function MealsPage({
             {correctTarget.entryMode === 'detailed' ? (
               <div className="space-y-2 max-h-48 overflow-y-auto">
                 {members
-                  .filter((m) => m.roomId === correctTarget.roomId && m.isActive)
+                  .filter((m) => m.roomId === correctTarget.roomId && isOnMeal(m, correctTarget))
                   .map((m) => (
                     <div key={m.id} className="flex items-center justify-between text-sm">
                       <span>{m.name}</span>

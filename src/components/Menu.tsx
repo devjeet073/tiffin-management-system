@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ChevronRight, type LucideIcon } from 'lucide-react';
 import type { getT } from '../i18n/translations';
 import { Bi } from './Bi';
+import { SwitchMark } from './Switch';
 
 export function MenuGroup({ children }: { children: ReactNode }) {
   return <div className="soft-card overflow-hidden divide-y divide-line">{children}</div>;
@@ -39,11 +40,7 @@ export function MenuItem({
       {isOn === undefined ? (
         <ChevronRight className="w-5 h-5 text-soft-ink shrink-0" aria-hidden="true" />
       ) : (
-        <span
-          className={`w-13 h-8 p-1 rounded-full shrink-0 flex ${isOn ? 'bg-leaf justify-end' : 'bg-slate-400'}`}
-        >
-          <span className="w-6 h-6 rounded-full bg-white" />
-        </span>
+        <SwitchMark isOn={isOn} />
       )}
     </button>
   );

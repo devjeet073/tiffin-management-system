@@ -23,6 +23,21 @@ export function OwedSheet({ room, onClose }: { room: Room; onClose: () => void }
         </>
       }
       onClose={onClose}
+      footer={
+        details && (
+        <div className="rounded-2xl bg-terracotta text-white px-4 py-3 flex items-center justify-between gap-3">
+          <span className="text-lg font-bold">
+            <Bi
+              text={(x) => (details.owed < 0 ? x.simple.inAdvance : x.simple.total)}
+              smallClass="text-white"
+            />
+          </span>
+          <strong className="text-[28px] tabular-nums">
+            {formatCurrency(Math.abs(details.owed))}
+          </strong>
+        </div>
+        )
+      }
     >
       {details && (
         <>
@@ -45,17 +60,6 @@ export function OwedSheet({ room, onClose }: { room: Room; onClose: () => void }
               <span className="tabular-nums">{formatCurrency(details.older)}</span>
             </div>
           )}
-          <div className="rounded-2xl bg-terracotta text-white px-4 py-3 flex items-center justify-between gap-3">
-            <span className="text-lg font-bold">
-              <Bi
-                text={(x) => (details.owed < 0 ? x.simple.inAdvance : x.simple.total)}
-                smallClass="text-white"
-              />
-            </span>
-            <strong className="text-[28px] tabular-nums">
-              {formatCurrency(Math.abs(details.owed))}
-            </strong>
-          </div>
           {details.hasPaid && (
             <p className="text-base text-soft-ink text-center">{t.simple.olderPaid}</p>
           )}

@@ -527,6 +527,22 @@ const rawRepository = {
     });
   },
 
+  /**
+   * The person leaves the lists and can no longer sign in. The record is only marked, so that
+   * other phones hear of it and old meals keep the name.
+   */
+  async deleteRoomMember(memberId: string): Promise<void> {
+    const ts = nowIso();
+    const gone = { isActive: false, deletedAt: ts, updatedAt: ts, syncStatus: 'local' as const };
+    await db.transaction('rw', db.members, db.users, async () => {
+      const member = await db.members.get(memberId);
+      if (!member || member.deletedAt) return;
+      if (member.isPrimary) throw new Error('The main customer of a room cannot be deleted.');
+      await db.members.update(memberId, { ...gone, canLogin: false });
+      await db.users.filter((u) => u.memberId === memberId).modify(gone);
+    });
+  },
+
   async enableMemberLogin(memberId: string): Promise<void> {
     const member = await db.members.get(memberId);
     if (!member) return;

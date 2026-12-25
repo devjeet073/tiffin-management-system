@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { StatusBadge } from '../components/StatusBadge';
+import { Switch } from '../components/Switch';
 import { useApp } from '../context/useApp';
 import { db } from '../db/database';
 import { useModalBackHandler } from '../hooks/useModalBackHandler';
@@ -454,23 +455,13 @@ export function BillingPage({ startRoomId = '' }: { startRoomId?: string }) {
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
-            <div className="space-y-1.5 pt-2 text-xs text-slate-700">
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={includeOutstanding}
-                  onChange={(e) => setIncludeOutstanding(e.target.checked)}
-                />
+            <div className="soft-card divide-y divide-line overflow-hidden">
+              <Switch isOn={includeOutstanding} onChange={setIncludeOutstanding}>
                 {t.billing.includeOutstanding}
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={finalizeNow}
-                  onChange={(e) => setFinalizeNow(e.target.checked)}
-                />
+              </Switch>
+              <Switch isOn={finalizeNow} onChange={setFinalizeNow}>
                 {t.billing.finalizeNow}
-              </label>
+              </Switch>
             </div>
           </div>
 
