@@ -1,14 +1,9 @@
 import { db } from '../db/database';
 import type { UserAccount } from '../types/domain';
 import { toCustomerMeals, type CustomerMeal } from './customerHome';
-import { isChargeable, roundMoney } from './ledger';
+import { roundMoney } from './ledger';
 
-export interface CalendarMeal extends CustomerMeal {
-  /** What this meal costs. Nothing while Masi has not approved it, or when a plan covers it. */
-  price: number;
-}
-
-export type MealsByDate = Map<string, CalendarMeal[]>;
+export type MealsByDate = Map<string, CustomerMeal[]>;
 
 /** The same numbers as on the customer's page, with the prices that go on the bill */
 export async function loadMealCalendar(user: UserAccount): Promise<MealsByDate> {
@@ -18,16 +13,9 @@ export async function loadMealCalendar(user: UserAccount): Promise<MealsByDate> 
   for (const meal of toCustomerMeals(entries, user)) {
     // A family member without a share in a split meal took nothing
     if (meal.quantity === 0) continue;
-    const { entry, quantity } = meal;
-    const isFree = !isChargeable(entry) || entry.coveredBySubscription;
-    const price =
-      quantity === entry.totalQuantity
-        ? entry.totalAmount
-        : roundMoney(quantity * entry.priceSnapshot);
-    const sameDay = byDate.get(entry.mealDate);
-    const item = { ...meal, price: isFree ? 0 : price };
-    if (sameDay) sameDay.push(item);
-    else byDate.set(entry.mealDate, [item]);
+    const sameDay = byDate.get(meal.entry.mealDate);
+    if (sameDay) sameDay.push(meal);
+    else byDate.set(meal.entry.mealDate, [meal]);
   }
   return byDate;
 }

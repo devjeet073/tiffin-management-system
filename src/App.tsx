@@ -26,6 +26,7 @@ import { hasOpenModal } from './hooks/useModalBackHandler';
 import { useStaggerEntrance } from './hooks/useMotion';
 import type { getT } from './i18n/translations';
 import { BillingPage } from './pages/BillingPage';
+import { HistoryPage } from './pages/HistoryPage';
 import { CustomerPage } from './pages/CustomerPage';
 import { MealsPage, type MealFocus } from './pages/MealsPage';
 import { MoneyPage } from './pages/MoneyPage';
@@ -39,9 +40,9 @@ import type { MealType } from './types/domain';
 import { formatShortDate, todayIso } from './utils/dateUtils';
 import { useToday } from './hooks/useToday';
 
-type ViewKey = 'home' | 'today' | 'money' | 'more' | 'rooms' | 'meals' | 'billing' | 'settings';
+type ViewKey = 'home' | 'history' | 'today' | 'money' | 'more' | 'rooms' | 'meals' | 'billing' | 'settings';
 
-const NARROW_VIEWS: ViewKey[] = ['home', 'today', 'money', 'more'];
+const NARROW_VIEWS: ViewKey[] = ['home', 'history', 'today', 'money', 'more'];
 
 interface NavItem {
   key: ViewKey;
@@ -305,16 +306,18 @@ function MainScreen() {
       >
         <div className="space-y-3 mb-3 empty:hidden print:hidden">
           <UpdateNotice />
-          {!isSubPage && <InstallNotice otherwise={<PushNotice />} />}
+          {!isSubPage && view !== 'history' && <InstallNotice otherwise={<PushNotice />} />}
         </div>
         <ErrorBoundary key={view}>
           {view === 'home' && (
             <CustomerPage
               unreadCount={unreadCount}
+              onOpenHistory={() => goTo('history')}
               onOpenMessages={() => setNotifOpen(true)}
               onOpenProfile={() => setProfileOpen(true)}
             />
           )}
+          {view === 'history' && <HistoryPage onBack={() => window.history.back()} />}
           {view === 'today' && (
             <TodayPage
               key={reminder.id}

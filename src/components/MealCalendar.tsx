@@ -2,12 +2,13 @@ import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApp } from '../context/useApp';
-import { unitLabel, type getT } from '../i18n/translations';
+import type { getT } from '../i18n/translations';
 import { loadMealCalendar, sumDays, type MealsByDate } from '../repositories/mealCalendar';
 import type { LanguageCode, MealType } from '../types/domain';
 import { monthDates, monthGrid, stepDate, weekDates, type CalendarView } from '../utils/calendar';
-import { formatCurrency, formatDisplayDate } from '../utils/dateUtils';
+import { formatCurrency, formatDisplayDate, formatMonth } from '../utils/dateUtils';
 import { Bi } from './Bi';
+import { MealPrice } from './MealPrice';
 
 const VIEWS: CalendarView[] = ['day', 'week', 'month'];
 const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner'];
@@ -25,7 +26,7 @@ function datePart(dateIso: string, lang: LanguageCode, options: Intl.DateTimeFor
 function titleText(view: CalendarView, date: string, week: string[], lang: LanguageCode): string {
   const month = (d: string, length: 'long' | 'short') => datePart(d, lang, { month: length });
   const year = date.slice(0, 4);
-  if (view === 'month') return `${month(date, 'long')} ${year}`;
+  if (view === 'month') return formatMonth(date, lang);
   if (view === 'day') return `${dayNumber(date)} ${month(date, 'long')} ${year}`;
   const [first, last] = [week[0], week[6]];
   return first.slice(0, 7) === last.slice(0, 7)
@@ -302,13 +303,7 @@ function DayView({ date, today, meals, onOpen, week }: ViewProps & { week: strin
                 <span className="text-right">
                   {ofType.map((meal) => (
                     <span key={meal.entry.id} className="block">
-                      <strong className="block text-2xl leading-snug tabular-nums text-terracotta-dark">
-                        {meal.entry.status === 'pending' ? '' : formatCurrency(meal.price)}
-                      </strong>
-                      <span className="block text-base text-soft-ink">
-                        {meal.quantity} {unitLabel(meal.entry.billingUnit, lang)}
-                        {meal.price > 0 && ` × ${formatCurrency(meal.entry.priceSnapshot)}`}
-                      </span>
+                      <MealPrice meal={meal} />
                       {meal.entry.status !== 'approved' && (
                         <span className="block text-base text-terracotta-dark">
                           {t.simple.masiWillCheck}

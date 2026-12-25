@@ -93,6 +93,14 @@ export function formatShortDate(dateIso: string, lang: 'en' | 'gu'): string {
   });
 }
 
+export function formatMonth(dateIso: string, lang: 'en' | 'gu'): string {
+  const [y, m] = dateIso.split('-').map(Number);
+  const name = new Date(y, m - 1, 1).toLocaleDateString(lang === 'gu' ? 'gu-IN' : 'en-IN', {
+    month: 'long',
+  });
+  return `${name} ${y}`;
+}
+
 export function formatCurrency(amount: number, symbol = '₹'): string {
   const abs = Math.abs(amount);
   const formatted = abs.toLocaleString('en-IN', {

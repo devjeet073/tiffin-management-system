@@ -25,13 +25,12 @@ const answer = async (decision: 'approved' | 'rejected') =>
 
 beforeEach(startFresh);
 
-it('shows today, earlier meals and nothing from other rooms', async () => {
+it('shows today, and nothing from other rooms or days', async () => {
   await addMeal('101', today, 4);
   await addMeal('101', yesterday, 3);
   await addMeal('102', today, 9);
   const h = await home();
   expect(h.today.map((m) => m.meals.map((x) => x.quantity))).toEqual([[4], []]);
-  expect(h.earlier.map((m) => m.quantity)).toEqual([3]);
 });
 
 it('shows the same amount as Masi sees, at every step', async () => {

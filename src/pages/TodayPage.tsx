@@ -197,13 +197,6 @@ export function TodayPage({
     .map((x) => `${x.count} ${unitLabel(x.unit, lang)}`)
     .join(', ');
 
-  const MealIcon = MEAL_ICONS[mealType];
-  const dayText =
-    date === today
-      ? t.simple.today
-      : date === addDaysIso(today, -1)
-        ? t.simple.yesterday
-        : null;
 
   return (
     <div className="space-y-3 pb-36">
@@ -211,18 +204,10 @@ export function TodayPage({
         <MistakeCard key={report.request.id} report={report} />
       ))}
 
-      <section className="rounded-[22px] bg-terracotta text-white p-4 flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">
-            <Bi text={(x) => x.meals[mealType]} smallClass="text-white text-base" />
-          </h1>
-          <p className="mt-1 text-base">
-            {dayText && <strong>{dayText} · </strong>}
-            {formatDisplayDate(date, lang)}
-          </p>
-        </div>
-        <MealIcon className="w-12 h-12 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-      </section>
+      {/* The top bar and the chosen meal button already show this */}
+      <h1 className="sr-only">
+        {mealLabel(mealType, lang)}, {formatDisplayDate(date, lang)}
+      </h1>
 
       {settings.activeMealTypes.length > 1 && (
         <div className="flex gap-2">
@@ -269,6 +254,14 @@ export function TodayPage({
           <ChevronRight className="w-6 h-6 shrink-0" aria-hidden="true" />
         </button>
       </div>
+
+      {/* The top bar shows today's date, so another day must be clear before Masi writes */}
+      {date !== today && (
+        <p className="rounded-2xl bg-terracotta text-white px-4 py-2.5 text-center text-lg font-semibold">
+          {date === addDaysIso(today, -1) && `${t.simple.yesterday} · `}
+          {formatDisplayDate(date, lang)}
+        </p>
+      )}
 
       {rows?.length === 0 && (
         <section className="soft-card p-6 text-center space-y-4">

@@ -1,6 +1,5 @@
 import { db } from '../db/database';
 import type {
-  Bill,
   MealEntry,
   MealRequest,
   MealType,
@@ -10,6 +9,7 @@ import type {
   UserAccount,
 } from '../types/domain';
 import { todayIso } from '../utils/dateUtils';
+import { isChargeable, roundMoney } from './ledger';
 import { roomMoney, type RoomMoney } from './moneySheet';
 import { tiffinRepository } from './tiffinRepository';
 
@@ -17,17 +17,14 @@ export interface CustomerMeal {
   entry: MealEntry;
   /** The room's number, or a member's own number when the meal is split by person */
   quantity: number;
+  /** What that number costs. Nothing while Masi has not approved it, or when a plan covers it. */
+  price: number;
 }
 
 export interface CustomerHome {
   money: RoomMoney;
   /** One item for each active meal; no meals means Masi has not entered it yet */
   today: { mealType: MealType; meals: CustomerMeal[] }[];
-  earlier: CustomerMeal[];
-  /** Finished bills, newest first */
-  bills: Bill[];
-  /** Newest first */
-  payments: Payment[];
   /** The latest mistake this room reported, with the meal it is about */
   lastMistake?: { request: MealRequest; entry: MealEntry };
   /** The latest payment this room reported */
@@ -42,13 +39,20 @@ export function toCustomerMeals(entries: MealEntry[], user: UserAccount): Custom
   return entries
     .filter((e) => !e.deletedAt && !['cancelled', 'rejected', 'draft'].includes(e.status))
     .sort((a, b) => `${b.mealDate}${b.createdAt}`.localeCompare(`${a.mealDate}${a.createdAt}`))
-    .map((entry) => ({
-      entry,
-      quantity:
+    .map((entry) => {
+      const quantity =
         user.role === 'member' && entry.entryMode === 'detailed'
           ? (entry.memberAllocations.find((a) => a.memberId === user.memberId)?.quantity ?? 0)
-          : entry.totalQuantity,
-    }));
+          : entry.totalQuantity;
+      return { entry, quantity, price: priceFor(entry, quantity) };
+    });
+}
+
+function priceFor(entry: MealEntry, quantity: number): number {
+  if (!isChargeable(entry) || entry.coveredBySubscription) return 0;
+  return quantity === entry.totalQuantity
+    ? entry.totalAmount
+    : roundMoney(quantity * entry.priceSnapshot);
 }
 
 export async function loadCustomerHome(
@@ -75,7 +79,6 @@ export async function loadCustomerHome(
     requests.filter((r) => r.requestedByUserId !== r.reviewedByUserId)
   );
   const mistakeEntry = mistake && entries.find((e) => e.id === mistake.mealEntryId);
-  const sortedPayments = newestFirst(payments);
 
   return {
     money: roomMoney(room, { entries, bills, payments, hasPlan: false }, today),
@@ -85,11 +88,8 @@ export async function loadCustomerHome(
         ({ entry }) => entry.mealDate === today && entry.mealType === mealType
       ),
     })),
-    earlier: meals.filter(({ entry }) => entry.mealDate < today),
-    bills: newestFirst(bills.filter((b) => b.status !== 'draft' && b.status !== 'cancelled')),
-    payments: sortedPayments,
     lastMistake: mistakeEntry && { request: mistake, entry: mistakeEntry },
-    lastReport: sortedPayments.find((p) => p.submittedByRole !== 'admin'),
+    lastReport: newestFirst(payments).find((p) => p.submittedByRole !== 'admin'),
   };
 }
 
