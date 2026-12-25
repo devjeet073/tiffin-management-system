@@ -15,6 +15,7 @@ import { BilledMealSheet } from '../components/BilledMealSheet';
 import { Sheet } from '../components/Sheet';
 import { Stepper } from '../components/Stepper';
 import { useApp } from '../context/useApp';
+import { useSwipe } from '../hooks/useSwipe';
 import { getT, mealLabel, unitLabel } from '../i18n/translations';
 import { tiffinRepository } from '../repositories/tiffinRepository';
 import {
@@ -138,6 +139,12 @@ export function TodayPage({
     if (!guard(go)) go();
   };
 
+  const { area, contentRef } = useSwipe({
+    position: date,
+    canGo: (step) => step < 0 || date < today,
+    onGo: (step) => show({ date: addDaysIso(date, step) }),
+  });
+
   const edit = (roomId: string, change: Edit) => {
     setEdits((prev) => ({ ...prev, [roomId]: { ...prev[roomId], ...change } }));
     setMessage(null);
@@ -234,78 +241,86 @@ export function TodayPage({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={() => show({ date: addDaysIso(date, -1) })}
-          className={`${DAY_BUTTON} justify-start text-left`}
-        >
-          <ChevronLeft className="w-6 h-6 shrink-0" aria-hidden="true" />
-          <DayLabel label={t.simple.dayBefore} date={addDaysIso(date, -1)} />
-        </button>
-        {/* Meals are written on the day itself or later, so tomorrow cannot be opened */}
-        <button
-          type="button"
-          disabled={date >= today}
-          onClick={() => show({ date: addDaysIso(date, 1) })}
-          className={`${DAY_BUTTON} justify-end text-right`}
-        >
-          <DayLabel label={t.simple.dayAfter} date={addDaysIso(date, 1)} />
-          <ChevronRight className="w-6 h-6 shrink-0" aria-hidden="true" />
-        </button>
-      </div>
-
-      {/* The top bar shows today's date, so another day must be clear before Masi writes */}
-      {date !== today && (
-        <p className="rounded-2xl bg-terracotta text-white px-4 py-2.5 text-center text-lg font-semibold">
-          {date === addDaysIso(today, -1) && `${t.simple.yesterday} · `}
-          {formatDisplayDate(date, lang)}
-        </p>
-      )}
-
-      {rows?.length === 0 && (
-        <section className="soft-card p-6 text-center space-y-4">
-          <p className="text-lg font-semibold">
-            <Bi text={(x) => x.simple.noRooms} />
-          </p>
+      {/* Reaches the screen edges and a good way down, so there is room for a finger */}
+      <div
+        {...area}
+        className="-mx-4 px-4 sm:-mx-6 sm:px-6 min-h-[55vh] overflow-x-clip touch-pan-y space-y-3"
+      >
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={onAddRoom}
-            className="w-full min-h-14 rounded-2xl glass-btn-dark text-lg font-bold inline-flex items-center justify-center gap-2"
+            onClick={() => show({ date: addDaysIso(date, -1) })}
+            className={`${DAY_BUTTON} justify-start text-left`}
           >
-            <Plus className="w-6 h-6" aria-hidden="true" />
-            <Bi text={(x) => x.simple.addFirstRoom} smallClass="text-white" />
+            <ChevronLeft className="w-6 h-6 shrink-0" aria-hidden="true" />
+            <DayLabel label={t.simple.dayBefore} date={addDaysIso(date, -1)} />
           </button>
-        </section>
-      )}
+          {/* Meals are written on the day itself or later, so tomorrow cannot be opened */}
+          <button
+            type="button"
+            disabled={date >= today}
+            onClick={() => show({ date: addDaysIso(date, 1) })}
+            className={`${DAY_BUTTON} justify-end text-right`}
+          >
+            <DayLabel label={t.simple.dayAfter} date={addDaysIso(date, 1)} />
+            <ChevronRight className="w-6 h-6 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
 
-      <ul className="space-y-2.5">
-        {changes.map((change) => (
-          <RoomRow
-            key={change.row.room.id}
-            change={change}
-            isChanged={
-              change.quantity !== change.row.quantity || change.unit !== change.row.unit
-            }
-            failure={failures[change.row.room.id]}
-            onEdit={(next) => !savingRef.current && edit(change.row.room.id, next)}
-            onOpen={() => {
-              const { row } = change;
-              if (row.lock === 'billed') {
-                setBilledRow(row);
-                return;
-              }
-              const go = () =>
-                onOpenMeal({
-                  roomId: row.room.id,
-                  mealType,
-                  entryId: row.lock === 'split' ? row.entry?.id : undefined,
-                });
-              if (!guard(go)) go();
-            }}
-          />
-        ))}
-      </ul>
+        <div ref={contentRef} className="space-y-3">
+          {/* The top bar shows today's date, so another day must be clear before Masi writes */}
+          {date !== today && (
+            <p className="rounded-2xl bg-terracotta text-white px-4 py-2.5 text-center text-lg font-semibold">
+              {date === addDaysIso(today, -1) && `${t.simple.yesterday} · `}
+              {formatDisplayDate(date, lang)}
+            </p>
+          )}
+
+          {rows?.length === 0 && (
+            <section className="soft-card p-6 text-center space-y-4">
+              <p className="text-lg font-semibold">
+                <Bi text={(x) => x.simple.noRooms} />
+              </p>
+              <button
+                type="button"
+                onClick={onAddRoom}
+                className="w-full min-h-14 rounded-2xl glass-btn-dark text-lg font-bold inline-flex items-center justify-center gap-2"
+              >
+                <Plus className="w-6 h-6" aria-hidden="true" />
+                <Bi text={(x) => x.simple.addFirstRoom} smallClass="text-white" />
+              </button>
+            </section>
+          )}
+
+          <ul className="space-y-2.5">
+            {changes.map((change) => (
+              <RoomRow
+                key={change.row.room.id}
+                change={change}
+                isChanged={
+                  change.quantity !== change.row.quantity || change.unit !== change.row.unit
+                }
+                failure={failures[change.row.room.id]}
+                onEdit={(next) => !savingRef.current && edit(change.row.room.id, next)}
+                onOpen={() => {
+                  const { row } = change;
+                  if (row.lock === 'billed') {
+                    setBilledRow(row);
+                    return;
+                  }
+                  const go = () =>
+                    onOpenMeal({
+                      roomId: row.room.id,
+                      mealType,
+                      entryId: row.lock === 'split' ? row.entry?.id : undefined,
+                    });
+                  if (!guard(go)) go();
+                }}
+              />
+            ))}
+          </ul>
+        </div>
+      </div>
 
       {rows && rows.length > 0 && (
         <div className="fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 px-4 pt-3 pb-3 bg-cream border-t border-line">
