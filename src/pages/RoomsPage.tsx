@@ -496,7 +496,7 @@ export function RoomsPage({
                     checked={editMemberCanLogin}
                     onChange={(e) => setEditMemberCanLogin(e.target.checked)}
                   />
-                  Allow Member Login (Default PIN: 1234)
+                  Allow Member Login (First PIN: 1234)
                 </label>
                 <label className="flex items-center gap-2 text-xs text-[#3B5170]">
                   <input

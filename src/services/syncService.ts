@@ -1,5 +1,7 @@
+import type { Table } from 'dexie';
 import { db } from '../db/database';
-import type { DatabaseBackupPayload, UserAccount } from '../types/domain';
+import { clearAllDataFresh } from '../db/seed';
+import type { BaseEntity, DatabaseBackupPayload, UserAccount } from '../types/domain';
 
 export interface HealthStatus {
   ok: boolean;
@@ -8,14 +10,44 @@ export interface HealthStatus {
   serverTime?: string;
   message?: string;
   error?: string;
+  /** The server itself answered, as opposed to being offline */
+  reachable?: boolean;
 }
 
 export interface AuthSession {
   token: string;
   user: UserAccount;
+  /** Signed in with the default PIN; the server refuses to sync until it is changed */
+  mustChangePin?: boolean;
 }
 
 const SESSION_KEY = 'tiffin_neon_session_v1';
+/** Id of the account whose cloud data is stored on this device */
+const DATA_OWNER_KEY = 'tiffin_data_owner_v1';
+const SYNC_TIMEOUT_MS = 30_000;
+
+type SyncData = DatabaseBackupPayload['data'];
+type TableName = keyof SyncData;
+
+const TABLE_NAMES: TableName[] = [
+  'settings',
+  'users',
+  'rooms',
+  'members',
+  'pricingRules',
+  'subscriptions',
+  'recurringSchedules',
+  'mealEntries',
+  'mealRequests',
+  'bills',
+  'payments',
+  'balanceAdjustments',
+  'notifications',
+];
+
+function tableFor(name: TableName): Table<BaseEntity, string> {
+  return db.table(name);
+}
 
 export function getSavedSession(): AuthSession | null {
   if (typeof localStorage === 'undefined') return null;
@@ -49,7 +81,7 @@ export async function checkNeonHealth(): Promise<HealthStatus> {
         message: 'Running locally without Netlify Functions.',
       };
     }
-    return (await res.json()) as HealthStatus;
+    return { ...((await res.json()) as HealthStatus), reachable: true };
   } catch {
     return {
       ok: true,
@@ -70,8 +102,9 @@ export async function loginToNeon(identifier: string, pin: string): Promise<Auth
   if (!res.ok) {
     throw new Error(data.error || 'Login failed');
   }
-  const session: AuthSession = {
+  return {
     token: data.token,
+    mustChangePin: Boolean(data.mustChangePin),
     user: {
       ...data.user,
       isActive: true,
@@ -79,8 +112,47 @@ export async function loginToNeon(identifier: string, pin: string): Promise<Auth
       updatedAt: new Date().toISOString(),
     },
   };
-  saveSession(session);
-  return session;
+}
+
+/**
+ * Makes sure the data on this device belongs to the account that just signed in, erasing what
+ * another account left behind. Returns false if the user chose to keep unsynced changes instead.
+ */
+export async function claimLocalData(
+  user: UserAccount,
+  confirmDiscard: (unsyncedCount: number) => boolean
+): Promise<boolean> {
+  const owner = localStorage.getItem(DATA_OWNER_KEY);
+  if (owner === user.id) return true;
+
+  if (!owner && user.role === 'admin') {
+    // A ledger started before cloud sync was set up is uploaded, but untouched default
+    // settings must not overwrite the real ones on the server
+    const settings = await db.settings.get('default');
+    if (settings && settings.updatedAt === settings.createdAt) {
+      await db.settings.update('default', { syncStatus: 'synced' });
+    }
+  } else {
+    const ignored: TableName[] = owner ? [] : ['settings', 'pricingRules'];
+    const unsynced = await countUnsyncedRecords(ignored);
+    if (unsynced > 0 && !confirmDiscard(unsynced)) return false;
+    await clearAllDataFresh();
+  }
+  localStorage.setItem(DATA_OWNER_KEY, user.id);
+  return true;
+}
+
+/** Sessions saved by older versions did not record whose data is on the device. */
+export function rememberDataOwner(): void {
+  const session = getSavedSession();
+  if (session && !localStorage.getItem(DATA_OWNER_KEY)) {
+    localStorage.setItem(DATA_OWNER_KEY, session.user.id);
+  }
+}
+
+export async function eraseLocalData(): Promise<void> {
+  await clearAllDataFresh();
+  localStorage.removeItem(DATA_OWNER_KEY);
 }
 
 export async function setUserPinInNeon(
@@ -101,28 +173,18 @@ export async function setUserPinInNeon(
   if (!res.ok) {
     throw new Error(data.error || 'Failed to update PIN');
   }
+  if (data.token) {
+    saveSession({ ...session, token: data.token, mustChangePin: false });
+  }
 }
 
-export async function countUnsyncedRecords(): Promise<number> {
-  const tables = [
-    db.settings,
-    db.users,
-    db.rooms,
-    db.members,
-    db.pricingRules,
-    db.subscriptions,
-    db.recurringSchedules,
-    db.mealEntries,
-    db.mealRequests,
-    db.bills,
-    db.payments,
-    db.balanceAdjustments,
-    db.notifications,
-  ];
+export async function countUnsyncedRecords(ignored: TableName[] = []): Promise<number> {
   let total = 0;
-  for (const table of tables) {
-    const rows = await table.toArray();
-    total += rows.filter((r) => r.syncStatus !== 'synced').length;
+  for (const name of TABLE_NAMES) {
+    if (ignored.includes(name)) continue;
+    total += await tableFor(name)
+      .filter((row) => row.syncStatus !== 'synced')
+      .count();
   }
   return total;
 }
@@ -133,33 +195,21 @@ export async function syncWithNeon(): Promise<{ syncedAt: string }> {
     throw new Error('Please sign in to sync with Neon Postgres.');
   }
 
-  const unsynced = async <T extends { syncStatus?: 'local' | 'synced' }>(
-    table: { toArray: () => Promise<T[]> }
-  ) => {
-    const all = await table.toArray();
-    return all.filter((item) => item.syncStatus !== 'synced');
-  };
-
-  const payload = {
-    settings: await unsynced(db.settings),
-    users: await unsynced(db.users),
-    rooms: await unsynced(db.rooms),
-    members: await unsynced(db.members),
-    pricingRules: await unsynced(db.pricingRules),
-    subscriptions: await unsynced(db.subscriptions),
-    recurringSchedules: await unsynced(db.recurringSchedules),
-    mealEntries: await unsynced(db.mealEntries),
-    mealRequests: await unsynced(db.mealRequests),
-    bills: await unsynced(db.bills),
-    payments: await unsynced(db.payments),
-    balanceAdjustments: await unsynced(db.balanceAdjustments),
-    notifications: await unsynced(db.notifications),
-  };
-
-  const hasChanges = Object.values(payload).some((arr) => arr.length > 0);
+  const payload: Partial<Record<TableName, BaseEntity[]>> = {};
+  /** Exact content sent per row, to recognise rows edited again while the request was running */
+  const sent = new Map<string, string>();
+  for (const name of TABLE_NAMES) {
+    const rows = await tableFor(name)
+      .filter((row) => row.syncStatus !== 'synced')
+      .toArray();
+    payload[name] = rows;
+    for (const row of rows) sent.set(`${name}:${row.id}`, JSON.stringify(row));
+  }
+  const hasChanges = sent.size > 0;
 
   const res = await fetch('/api/sync', {
     method: hasChanges ? 'POST' : 'GET',
+    signal: AbortSignal.timeout(SYNC_TIMEOUT_MS),
     headers: {
       Authorization: `Bearer ${session.token}`,
       ...(hasChanges ? { 'Content-Type': 'application/json' } : {}),
@@ -167,14 +217,20 @@ export async function syncWithNeon(): Promise<{ syncedAt: string }> {
     ...(hasChanges ? { body: JSON.stringify(payload) } : {}),
   });
 
+  const current = getSavedSession();
+  if (current?.user.id !== session.user.id) {
+    throw new Error('Signed out during sync.');
+  }
   if (res.status === 401) {
-    saveSession(null);
+    // A PIN change replaces the token, so only end the session this request was made with
+    if (current.token === session.token) saveSession(null);
     throw new Error('Session expired. Please sign in again.');
   }
 
   const result = (await res.json()) as {
     syncedAt: string;
-    data: DatabaseBackupPayload['data'];
+    data: SyncData;
+    rejected?: { table: TableName; id: string; error: string }[];
     error?: string;
   };
 
@@ -182,50 +238,43 @@ export async function syncWithNeon(): Promise<{ syncedAt: string }> {
     throw new Error(result.error || 'Sync failed');
   }
 
-  const { data } = result;
-  const incomingUserIds = new Set((data.users ?? []).map((u) => u.id));
-  await db.transaction(
-    'rw',
-    [
-      db.settings,
-      db.users,
-      db.rooms,
-      db.members,
-      db.pricingRules,
-      db.subscriptions,
-      db.recurringSchedules,
-      db.mealEntries,
-      db.mealRequests,
-      db.bills,
-      db.payments,
-      db.balanceAdjustments,
-      db.notifications,
-    ],
-    async () => {
-      if (data.settings?.length) await db.settings.bulkPut(data.settings);
-      if (data.users?.length) {
-        // Remove stale local placeholder admin rows that aren't in Neon
-        const existingUsers = await db.users.toArray();
-        for (const u of existingUsers) {
-          if (u.role === 'admin' && !incomingUserIds.has(u.id)) {
-            await db.users.delete(u.id);
-          }
-        }
-        await db.users.bulkPut(data.users);
-      }
-      if (data.rooms?.length) await db.rooms.bulkPut(data.rooms);
-      if (data.members?.length) await db.members.bulkPut(data.members);
-      if (data.pricingRules?.length) await db.pricingRules.bulkPut(data.pricingRules);
-      if (data.subscriptions?.length) await db.subscriptions.bulkPut(data.subscriptions);
-      if (data.recurringSchedules?.length) await db.recurringSchedules.bulkPut(data.recurringSchedules);
-      if (data.mealEntries?.length) await db.mealEntries.bulkPut(data.mealEntries);
-      if (data.mealRequests?.length) await db.mealRequests.bulkPut(data.mealRequests);
-      if (data.bills?.length) await db.bills.bulkPut(data.bills);
-      if (data.payments?.length) await db.payments.bulkPut(data.payments);
-      if (data.balanceAdjustments?.length) await db.balanceAdjustments.bulkPut(data.balanceAdjustments);
-      if (data.notifications?.length) await db.notifications.bulkPut(data.notifications);
-    }
-  );
+  const rejected = result.rejected ?? [];
+  const rejectedKeys = new Set(rejected.map((r) => `${r.table}:${r.id}`));
+  const isAdmin = session.user.role === 'admin';
 
+  await db.transaction('rw', TABLE_NAMES.map(tableFor), async () => {
+    for (const name of TABLE_NAMES) {
+      const table = tableFor(name);
+      const incoming = (result.data[name] ?? []) as BaseEntity[];
+      const incomingIds = new Set(incoming.map((row) => row.id));
+      const localRows = await table.toArray();
+      const accepted = (row: BaseEntity) =>
+        row.syncStatus === 'synced' ||
+        (sent.get(`${name}:${row.id}`) === JSON.stringify(row) &&
+          !rejectedKeys.has(`${name}:${row.id}`));
+
+      // Local changes the server has not accepted yet stay as they are and go up next time
+      const keep = new Set(localRows.filter((row) => !accepted(row)).map((row) => row.id));
+      await table.bulkPut(incoming.filter((row) => !keep.has(row.id)));
+
+      for (const row of localRows) {
+        if (keep.has(row.id) || incomingIds.has(row.id)) continue;
+        const isStaleAdmin =
+          name === 'users' && incoming.length > 0 && (row as UserAccount).role === 'admin';
+        const wasIgnored = !isAdmin && row.syncStatus !== 'synced' && name !== 'notifications';
+        if (isStaleAdmin || wasIgnored) {
+          await table.delete(row.id);
+        } else if (row.syncStatus !== 'synced') {
+          await table.update(row.id, { syncStatus: 'synced' });
+        }
+      }
+    }
+  });
+
+  if (rejected.length > 0) {
+    throw new Error(
+      `${rejected.length} change(s) could not be saved to the cloud: ${rejected[0].error}`
+    );
+  }
   return { syncedAt: result.syncedAt };
 }

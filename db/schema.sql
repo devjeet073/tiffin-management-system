@@ -232,6 +232,13 @@ CREATE TABLE IF NOT EXISTS notifications (
   deleted_at TIMESTAMPTZ
 );
 
+-- Failed sign-in counters used to slow down PIN guessing
+CREATE TABLE IF NOT EXISTS login_attempts (
+  key TEXT PRIMARY KEY,
+  attempts INTEGER NOT NULL,
+  window_ends_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_meal_entries_room_date ON meal_entries(room_id, meal_date);
 CREATE INDEX IF NOT EXISTS idx_bills_room ON bills(room_id);
 CREATE INDEX IF NOT EXISTS idx_payments_room ON payments(room_id);

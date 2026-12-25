@@ -16,12 +16,15 @@ export interface AppContextValue {
   canInstall: boolean;
   triggerInstall: () => Promise<void>;
   neonHealth: HealthStatus;
+  /** This device works with the cloud database, even while it is offline */
+  cloudMode: boolean;
   cloudSession: AuthSession | null;
   isSyncing: boolean;
   lastSyncedAt: string | null;
   syncError: string | null;
   signIn: (identifier: string, pin: string) => Promise<void>;
-  signOut: () => void;
+  signOut: () => Promise<void>;
+  changePin: (newPin: string) => Promise<void>;
   syncNow: () => Promise<void>;
 }
 

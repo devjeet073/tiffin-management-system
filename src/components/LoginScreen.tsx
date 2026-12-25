@@ -4,7 +4,7 @@ import { useApp } from '../context/useApp';
 import { AmbientBackdrop } from './AmbientBackdrop';
 
 export function LoginScreen() {
-  const { signIn, lang, setLanguage, settings, neonHealth, isOnline } = useApp();
+  const { signIn, lang, setLanguage, settings, cloudMode, isOnline } = useApp();
   const [identifier, setIdentifier] = useState('');
   const [pin, setPin] = useState('');
   const [loading, setLoading] = useState(false);
@@ -39,7 +39,7 @@ export function LoginScreen() {
                 {settings.businessName || "Aunty's Home Tiffin"}
               </h1>
               <p className="text-[11px] text-[#4B607D]">
-                {neonHealth.databaseConnected ? 'Neon Postgres Cloud' : 'Local Ledger'}
+                {cloudMode ? 'Neon Postgres Cloud' : 'Local Ledger'}
               </p>
             </div>
           </div>
@@ -67,7 +67,7 @@ export function LoginScreen() {
             </p>
           </div>
 
-          {!isOnline && neonHealth.databaseConnected && (
+          {!isOnline && cloudMode && (
             <div className="flex items-center gap-2 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
               <WifiOff className="w-4 h-4 shrink-0" />
               <span>Internet connection is required for first-time sign-in.</span>
@@ -138,9 +138,17 @@ export function LoginScreen() {
               <span>{lang === 'gu' ? 'પ્રથમ વખત લૉગિન?' : 'First-time login help'}</span>
             </div>
             <p>
-              Admin login: <strong>admin</strong> • Default PIN: <strong>1234</strong> (you can
-              change it in <strong>Setup</strong> after signing in). Customers &amp; members sign in
-              using their registered phone/name and PIN <strong>1234</strong>.
+              {cloudMode ? (
+                <>
+                  Customers &amp; members sign in with their registered phone or name. The first PIN
+                  is <strong>1234</strong>, and you will be asked to choose your own.
+                </>
+              ) : (
+                <>
+                  Admin login: <strong>admin</strong> • Default PIN: <strong>1234</strong> (you can
+                  change it in <strong>Setup</strong> after signing in).
+                </>
+              )}
             </p>
           </div>
         </form>

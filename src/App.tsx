@@ -14,6 +14,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
+import { ChangePinScreen } from './components/ChangePinScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginScreen } from './components/LoginScreen';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
@@ -42,7 +43,7 @@ function AppShell() {
     isOnline,
     canInstall,
     triggerInstall,
-    neonHealth,
+    cloudMode,
     cloudSession,
     isSyncing,
     signOut,
@@ -114,6 +115,10 @@ function AppShell() {
     return <LoginScreen />;
   }
 
+  if (cloudSession?.mustChangePin) {
+    return <ChangePinScreen />;
+  }
+
   const navItems: { key: TabKey; label: string; icon: typeof Building2 }[] = [
     { key: 'rooms', label: t.nav.rooms, icon: Building2 },
     { key: 'meals', label: t.nav.meals, icon: UtensilsCrossed },
@@ -174,7 +179,7 @@ function AppShell() {
                   : t.memberRole}
             </span>
 
-            {neonHealth.databaseConnected && cloudSession && (
+            {cloudMode && cloudSession && (
               <button
                 onClick={() => syncNow()}
                 disabled={isSyncing}

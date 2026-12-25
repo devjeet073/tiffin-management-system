@@ -5,6 +5,7 @@ import type {
   AuditRecord,
   BalanceAction,
   BalanceAdjustment,
+  BaseEntity,
   Bill,
   BillLineItem,
   BillingFrequency,
@@ -512,7 +513,7 @@ const rawRepository = {
   },
 
   async toggleSubscription(subId: string, isActive: boolean): Promise<void> {
-    await db.subscriptions.update(subId, { isActive, updatedAt: nowIso() });
+    await db.subscriptions.update(subId, { isActive, updatedAt: nowIso(), syncStatus: 'local' });
   },
 
   // --- Recurring Schedules ---
@@ -537,7 +538,7 @@ const rawRepository = {
   },
 
   async toggleSchedule(scheduleId: string, isActive: boolean): Promise<void> {
-    await db.recurringSchedules.update(scheduleId, { isActive, updatedAt: nowIso() });
+    await db.recurringSchedules.update(scheduleId, { isActive, updatedAt: nowIso(), syncStatus: 'local' });
   },
 
   async getPendingScheduleOccurrences(date: string, roomId?: string): Promise<RecurringSchedule[]> {
@@ -1355,7 +1356,7 @@ const rawRepository = {
   },
 
   async markNotificationRead(id: string): Promise<void> {
-    await db.notifications.update(id, { isRead: true, updatedAt: nowIso() });
+    await db.notifications.update(id, { isRead: true, updatedAt: nowIso(), syncStatus: 'local' });
   },
 
   async markAllNotificationsRead(): Promise<void> {
@@ -1363,7 +1364,7 @@ const rawRepository = {
     await db.transaction('rw', db.notifications, async () => {
       for (const n of all) {
         if (!n.isRead) {
-          await db.notifications.update(n.id, { isRead: true, updatedAt: nowIso() });
+          await db.notifications.update(n.id, { isRead: true, updatedAt: nowIso(), syncStatus: 'local' });
         }
       }
     });
@@ -1398,6 +1399,10 @@ const rawRepository = {
       throw new Error('Invalid backup file format.');
     }
     const { data } = payload;
+    // Restored rows count as new edits, otherwise the next cloud sync would undo the restore
+    const updatedAt = nowIso();
+    const restored = <T extends BaseEntity>(rows: T[]): T[] =>
+      rows.map((row) => ({ ...row, updatedAt, syncStatus: 'local' as const }));
     await db.transaction(
       'rw',
       [
@@ -1430,19 +1435,19 @@ const rawRepository = {
         await db.balanceAdjustments.clear();
         await db.notifications.clear();
 
-        if (data.settings?.length) await db.settings.bulkPut(data.settings);
-        if (data.users?.length) await db.users.bulkPut(data.users);
-        if (data.rooms?.length) await db.rooms.bulkPut(data.rooms);
-        if (data.members?.length) await db.members.bulkPut(data.members);
-        if (data.pricingRules?.length) await db.pricingRules.bulkPut(data.pricingRules);
-        if (data.subscriptions?.length) await db.subscriptions.bulkPut(data.subscriptions);
-        if (data.recurringSchedules?.length) await db.recurringSchedules.bulkPut(data.recurringSchedules);
-        if (data.mealEntries?.length) await db.mealEntries.bulkPut(data.mealEntries);
-        if (data.mealRequests?.length) await db.mealRequests.bulkPut(data.mealRequests);
-        if (data.bills?.length) await db.bills.bulkPut(data.bills);
-        if (data.payments?.length) await db.payments.bulkPut(data.payments);
-        if (data.balanceAdjustments?.length) await db.balanceAdjustments.bulkPut(data.balanceAdjustments);
-        if (data.notifications?.length) await db.notifications.bulkPut(data.notifications);
+        if (data.settings?.length) await db.settings.bulkPut(restored(data.settings));
+        if (data.users?.length) await db.users.bulkPut(restored(data.users));
+        if (data.rooms?.length) await db.rooms.bulkPut(restored(data.rooms));
+        if (data.members?.length) await db.members.bulkPut(restored(data.members));
+        if (data.pricingRules?.length) await db.pricingRules.bulkPut(restored(data.pricingRules));
+        if (data.subscriptions?.length) await db.subscriptions.bulkPut(restored(data.subscriptions));
+        if (data.recurringSchedules?.length) await db.recurringSchedules.bulkPut(restored(data.recurringSchedules));
+        if (data.mealEntries?.length) await db.mealEntries.bulkPut(restored(data.mealEntries));
+        if (data.mealRequests?.length) await db.mealRequests.bulkPut(restored(data.mealRequests));
+        if (data.bills?.length) await db.bills.bulkPut(restored(data.bills));
+        if (data.payments?.length) await db.payments.bulkPut(restored(data.payments));
+        if (data.balanceAdjustments?.length) await db.balanceAdjustments.bulkPut(restored(data.balanceAdjustments));
+        if (data.notifications?.length) await db.notifications.bulkPut(restored(data.notifications));
       }
     );
   },

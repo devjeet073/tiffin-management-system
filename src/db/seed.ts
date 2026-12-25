@@ -29,6 +29,7 @@ export async function seedDatabaseIfEmpty(): Promise<void> {
   }
 }
 
+/** Defaults are marked as synced so a fresh device never uploads them over real settings. */
 export async function clearAllDataFresh(): Promise<void> {
   const now = new Date().toISOString();
   const adminId = crypto.randomUUID();
@@ -38,7 +39,7 @@ export async function clearAllDataFresh(): Promise<void> {
     createdAt: now,
     updatedAt: now,
     deletedAt: null,
-    syncStatus: 'local',
+    syncStatus: 'synced',
     businessName: "Aunty's Home Tiffin",
     adminName: 'Hansaben (Aunty)',
     adminPhone: '',
@@ -68,7 +69,7 @@ export async function clearAllDataFresh(): Promise<void> {
       id: crypto.randomUUID(),
       createdAt: now,
       updatedAt: now,
-      syncStatus: 'local',
+      syncStatus: 'synced',
       scope: 'global',
       mealType: 'breakfast',
       billingUnit: 'bhakri',
@@ -80,7 +81,7 @@ export async function clearAllDataFresh(): Promise<void> {
       id: crypto.randomUUID(),
       createdAt: now,
       updatedAt: now,
-      syncStatus: 'local',
+      syncStatus: 'synced',
       scope: 'global',
       mealType: 'lunch',
       billingUnit: 'bhakri',
@@ -92,7 +93,7 @@ export async function clearAllDataFresh(): Promise<void> {
       id: crypto.randomUUID(),
       createdAt: now,
       updatedAt: now,
-      syncStatus: 'local',
+      syncStatus: 'synced',
       scope: 'global',
       mealType: 'dinner',
       billingUnit: 'bhakri',
@@ -104,7 +105,7 @@ export async function clearAllDataFresh(): Promise<void> {
       id: crypto.randomUUID(),
       createdAt: now,
       updatedAt: now,
-      syncStatus: 'local',
+      syncStatus: 'synced',
       scope: 'global',
       mealType: 'breakfast',
       billingUnit: 'tiffin',
@@ -116,7 +117,7 @@ export async function clearAllDataFresh(): Promise<void> {
       id: crypto.randomUUID(),
       createdAt: now,
       updatedAt: now,
-      syncStatus: 'local',
+      syncStatus: 'synced',
       scope: 'global',
       mealType: 'lunch',
       billingUnit: 'tiffin',
@@ -128,7 +129,7 @@ export async function clearAllDataFresh(): Promise<void> {
       id: crypto.randomUUID(),
       createdAt: now,
       updatedAt: now,
-      syncStatus: 'local',
+      syncStatus: 'synced',
       scope: 'global',
       mealType: 'dinner',
       billingUnit: 'tiffin',

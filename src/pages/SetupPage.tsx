@@ -14,7 +14,7 @@ import { db } from '../db/database';
 import { clearAllDataFresh, resetAndSeedDemoData } from '../db/seed';
 import { mealLabel, unitLabel, WEEKDAY_NAMES } from '../i18n/translations';
 import { tiffinRepository } from '../repositories/tiffinRepository';
-import { countUnsyncedRecords, setUserPinInNeon } from '../services/syncService';
+import { countUnsyncedRecords } from '../services/syncService';
 import type {
   BillingUnit,
   DatabaseBackupPayload,
@@ -30,6 +30,8 @@ export function SetupPage() {
     lang,
     t,
     neonHealth,
+    cloudMode,
+    changePin,
     cloudSession,
     isSyncing,
     lastSyncedAt,
@@ -131,6 +133,11 @@ export function SetupPage() {
   const handleImportBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
+    const warning = cloudMode
+      ? 'Restore this backup? Records in the file will replace the current versions for everyone. Records added since the backup stay, so check room balances afterwards.'
+      : 'Restore this backup? It replaces all data on this device.';
+    if (!window.confirm(warning)) return;
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as DatabaseBackupPayload;
@@ -403,12 +410,16 @@ export function SetupPage() {
                 : 'bg-slate-100 text-slate-600 border-slate-200'
             }`}
           >
-            {neonHealth.databaseConnected ? 'Neon Postgres Connected' : 'Local IndexedDB Mode'}
+            {neonHealth.databaseConnected
+              ? 'Neon Postgres Connected'
+              : cloudMode
+                ? 'Neon Postgres Offline'
+                : 'Local IndexedDB Mode'}
           </span>
         </div>
 
         <p className="text-xs text-[#4B607D]">
-          {neonHealth.databaseConnected
+          {cloudMode
             ? `Signed in as ${cloudSession ? `${cloudSession.user.name} (${cloudSession.user.role})` : 'Guest (Sign in from header to sync)'} • Pending local changes: ${unsyncedCount}`
             : 'Add DATABASE_URL (your Neon Postgres URL) and AUTH_SECRET in Netlify Environment Variables to sync across Aunty and Room phones. Schema is in db/schema.sql and auto-initializes on first API call.'}
         </p>
@@ -421,7 +432,7 @@ export function SetupPage() {
         {syncError && <p className="text-xs text-rose-600 font-semibold">{syncError}</p>}
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          {neonHealth.databaseConnected && cloudSession && (
+          {cloudMode && cloudSession && (
             <button
               type="button"
               onClick={() => syncNow()}
@@ -438,15 +449,8 @@ export function SetupPage() {
               e.preventDefault();
               setPinMsg('');
               try {
-                if (neonHealth.databaseConnected && cloudSession) {
-                  await setUserPinInNeon(newPin);
-                  setPinMsg('PIN updated in Neon Postgres.');
-                } else {
-                  const pins = JSON.parse(localStorage.getItem('tiffin_local_pins_v1') || '{}') as Record<string, string>;
-                  pins[currentUser.id] = newPin.trim();
-                  localStorage.setItem('tiffin_local_pins_v1', JSON.stringify(pins));
-                  setPinMsg('PIN updated locally.');
-                }
+                await changePin(newPin);
+                setPinMsg('PIN updated.');
                 setNewPin('');
               } catch (err) {
                 setPinMsg(err instanceof Error ? err.message : 'Unable to update PIN');
@@ -511,8 +515,14 @@ export function SetupPage() {
                 onChange={handleImportBackup}
                 className="hidden"
               />
+            </>
+          )}
+          {/* Local-only tools: in cloud mode, demo data would reach every phone */}
+          {isAdmin && !cloudMode && (
+            <>
               <button
                 onClick={async () => {
+                  if (!window.confirm('Delete all data on this device? This cannot be undone.')) return;
                   await clearAllDataFresh();
                   localStorage.removeItem('tiffin_active_user_id');
                   setBackupMsg('All data cleared. App started fresh with default settings.');
@@ -523,6 +533,7 @@ export function SetupPage() {
               </button>
               <button
                 onClick={async () => {
+                  if (!window.confirm('Replace all data on this device with sample data?')) return;
                   await resetAndSeedDemoData();
                   setBackupMsg('Sample demo data loaded.');
                 }}

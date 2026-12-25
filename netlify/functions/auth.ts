@@ -1,13 +1,15 @@
 import type { Handler } from '@netlify/functions';
 import {
+  DEFAULT_PIN,
+  authenticate,
   ensureSchema,
   getSql,
   hasDatabaseUrl,
   hashPin,
   jsonResponse,
+  pinVersion,
   signSessionToken,
   verifyPin,
-  verifySessionToken,
 } from './_db';
 
 interface AuthBody {
@@ -16,6 +18,27 @@ interface AuthBody {
   pin?: string;
   targetUserId?: string;
   newPin?: string;
+}
+
+const ATTEMPT_WINDOW_MINUTES = 15;
+const MAX_ATTEMPTS_PER_DEVICE = 5;
+const MAX_ATTEMPTS_PER_ACCOUNT = 50;
+
+/** Counts this attempt before the PIN is checked, so parallel guesses cannot slip through. */
+async function countAttempt(key: string): Promise<number> {
+  const sql = getSql();
+  const rows = await sql`
+    INSERT INTO login_attempts (key, attempts, window_ends_at)
+    VALUES (${key}, 1, NOW() + ${ATTEMPT_WINDOW_MINUTES}::int * INTERVAL '1 minute')
+    ON CONFLICT (key) DO UPDATE SET
+      attempts = CASE WHEN login_attempts.window_ends_at < NOW() THEN 1 ELSE login_attempts.attempts + 1 END,
+      window_ends_at = CASE
+        WHEN login_attempts.window_ends_at < NOW() THEN EXCLUDED.window_ends_at
+        ELSE login_attempts.window_ends_at
+      END
+    RETURNING attempts
+  `;
+  return Number(rows[0].attempts);
 }
 
 export const handler: Handler = async (event) => {
@@ -28,7 +51,7 @@ export const handler: Handler = async (event) => {
     const sql = getSql();
 
     if (event.httpMethod === 'GET') {
-      const claims = verifySessionToken(event.headers.authorization || event.headers.Authorization);
+      const claims = await authenticate(event.headers.authorization || event.headers.Authorization);
       if (!claims) return jsonResponse(401, { error: 'Unauthorized' });
       return jsonResponse(200, { user: claims });
     }
@@ -59,34 +82,58 @@ export const handler: Handler = async (event) => {
             OR (${last10} <> '' AND RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 10) = ${last10})
             OR (${identifier} = 'admin' AND role = 'admin')
           )
-        LIMIT 1
+        ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'customer' THEN 1 ELSE 2 END, created_at
+        LIMIT 5
       `;
 
-      if (users.length === 0) {
-        return jsonResponse(401, { error: 'Account not found.' });
+      const invalid = { error: 'Name, phone or PIN is incorrect.' };
+      if (users.length === 0) return jsonResponse(401, invalid);
+
+      const ip = event.headers['x-nf-client-connection-ip'] || 'unknown';
+      const accountKey = String(users[0].id);
+      const deviceKey = `${accountKey}|${ip}`;
+      const deviceAttempts = await countAttempt(deviceKey);
+      // Attempts already blocked per device do not count towards the account-wide limit
+      if (
+        deviceAttempts > MAX_ATTEMPTS_PER_DEVICE ||
+        (await countAttempt(accountKey)) > MAX_ATTEMPTS_PER_ACCOUNT
+      ) {
+        return jsonResponse(429, {
+          error: `Too many attempts. Try again in ${ATTEMPT_WINDOW_MINUTES} minutes.`,
+        });
       }
 
-      const user = users[0];
-      // Customers created locally before PIN was assigned can use default PIN '1234' once, then change it
-      const effectiveHash = (user.pin_hash as string | null) || hashPin('1234');
-      if (!verifyPin(pin, effectiveHash)) {
-        return jsonResponse(401, { error: 'Invalid PIN.' });
+      // Names and phones are not unique, so the PIN decides between accounts that share one.
+      // Accounts without a PIN use the default one until first sign-in, except the admin.
+      const user = users.find((u) => {
+        if (u.pin_hash) return verifyPin(pin, String(u.pin_hash));
+        const firstPin = u.role === 'admin' ? process.env.DEFAULT_ADMIN_PIN?.trim() : DEFAULT_PIN;
+        return Boolean(firstPin) && pin === firstPin;
+      });
+      if (!user) {
+        if (users[0].role === 'admin' && !users[0].pin_hash && !process.env.DEFAULT_ADMIN_PIN) {
+          return jsonResponse(401, {
+            error: 'Set DEFAULT_ADMIN_PIN in Netlify environment variables to sign in as admin.',
+          });
+        }
+        return jsonResponse(401, invalid);
       }
+      await sql`DELETE FROM login_attempts WHERE key IN (${deviceKey}, ${accountKey})`;
 
-      if (!user.pin_hash) {
-        await sql`UPDATE users SET pin_hash = ${effectiveHash}, updated_at = NOW() WHERE id = ${user.id}`;
-      }
-
+      const mustChangePin = pin === DEFAULT_PIN;
       const token = signSessionToken({
         userId: String(user.id),
         role: user.role as 'admin' | 'customer' | 'member',
         roomId: user.room_id ? String(user.room_id) : null,
         memberId: user.member_id ? String(user.member_id) : null,
         name: String(user.name),
+        pinVersion: pinVersion(user.pin_hash),
+        mustChangePin,
       });
 
       return jsonResponse(200, {
         token,
+        mustChangePin,
         user: {
           id: user.id,
           name: user.name,
@@ -99,7 +146,7 @@ export const handler: Handler = async (event) => {
     }
 
     if (body.action === 'set_pin') {
-      const claims = verifySessionToken(event.headers.authorization || event.headers.Authorization);
+      const claims = await authenticate(event.headers.authorization || event.headers.Authorization);
       if (!claims) return jsonResponse(401, { error: 'Unauthorized' });
 
       const newPin = (body.newPin || '').trim();
@@ -107,17 +154,29 @@ export const handler: Handler = async (event) => {
         return jsonResponse(400, { error: 'PIN must be at least 4 characters.' });
       }
 
+      if (newPin === DEFAULT_PIN) {
+        return jsonResponse(400, { error: 'Choose a PIN other than 1234.' });
+      }
+
       const targetId = body.targetUserId || claims.userId;
-      if (targetId !== claims.userId && claims.role !== 'admin') {
+      if (targetId !== claims.userId && (claims.role !== 'admin' || claims.mustChangePin)) {
         return jsonResponse(403, { error: 'Only Admin can change another user PIN.' });
       }
 
-      await sql`
-        UPDATE users
-        SET pin_hash = ${hashPin(newPin)}, updated_at = NOW()
-        WHERE id = ${targetId}
-      `;
-      return jsonResponse(200, { ok: true });
+      const pinHash = hashPin(newPin);
+      await sql`UPDATE users SET pin_hash = ${pinHash} WHERE id = ${targetId}`;
+      if (targetId !== claims.userId) return jsonResponse(200, { ok: true });
+
+      // Other sessions of this user stop working; this device continues with a new token
+      const token = signSessionToken({
+        userId: claims.userId,
+        role: claims.role,
+        roomId: claims.roomId,
+        memberId: claims.memberId,
+        name: claims.name,
+        pinVersion: pinVersion(pinHash),
+      });
+      return jsonResponse(200, { ok: true, token });
     }
 
     return jsonResponse(400, { error: 'Unsupported auth action.' });

@@ -3,10 +3,9 @@ import { Lock, Phone, User, X } from 'lucide-react';
 import { useApp } from '../context/useApp';
 import { useModalBackHandler } from '../hooks/useModalBackHandler';
 import { tiffinRepository } from '../repositories/tiffinRepository';
-import { setUserPinInNeon } from '../services/syncService';
 
 export function ProfileModal({ onClose }: { onClose: () => void }) {
-  const { currentUser, settings, neonHealth, cloudSession, t } = useApp();
+  const { currentUser, settings, changePin, t } = useApp();
   const isAdmin = currentUser.role === 'admin';
 
   useModalBackHandler(true, onClose);
@@ -32,18 +31,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
       });
 
       if (newPin.trim()) {
-        if (newPin.trim().length < 4) {
-          throw new Error('PIN must be at least 4 digits.');
-        }
-        if (neonHealth.databaseConnected && cloudSession) {
-          await setUserPinInNeon(newPin.trim());
-        } else {
-          const pins = JSON.parse(
-            localStorage.getItem('tiffin_local_pins_v1') || '{}'
-          ) as Record<string, string>;
-          pins[currentUser.id] = newPin.trim();
-          localStorage.setItem('tiffin_local_pins_v1', JSON.stringify(pins));
-        }
+        await changePin(newPin);
       }
       onClose();
     } catch (err) {

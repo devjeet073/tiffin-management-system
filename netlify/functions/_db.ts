@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 
 export interface SessionClaims {
@@ -7,8 +7,14 @@ export interface SessionClaims {
   roomId?: string | null;
   memberId?: string | null;
   name: string;
+  /** Fingerprint of the PIN hash, so changing a PIN signs out older sessions */
+  pinVersion: string;
+  /** Signed in with the default PIN: the session can only be used to choose a new one */
+  mustChangePin?: boolean;
   exp: number;
 }
+
+export const DEFAULT_PIN = '1234';
 
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 let schemaInitialized = false;
@@ -26,7 +32,9 @@ export function getSql() {
 }
 
 function getAuthSecret(): string {
-  return process.env.AUTH_SECRET || process.env.DATABASE_URL || 'dev-tiffin-local-secret';
+  const secret = process.env.AUTH_SECRET || process.env.DATABASE_URL;
+  if (!secret) throw new Error('AUTH_SECRET environment variable is not configured.');
+  return secret;
 }
 
 export function hashPin(pin: string): string {
@@ -73,6 +81,35 @@ export function verifySessionToken(authHeader: string | undefined | null): Sessi
   } catch {
     return null;
   }
+}
+
+export function pinVersion(pinHash: unknown): string {
+  return createHash('sha256').update(String(pinHash ?? 'unset')).digest('hex').slice(0, 16);
+}
+
+/**
+ * Verifies the token and reloads the account, so deactivated users, role changes and
+ * PIN changes take effect immediately instead of when the token expires.
+ */
+export async function authenticate(
+  authHeader: string | undefined | null
+): Promise<SessionClaims | null> {
+  const claims = verifySessionToken(authHeader);
+  if (!claims) return null;
+  const sql = getSql();
+  const rows = await sql`
+    SELECT id, name, role, room_id, member_id, pin_hash
+    FROM users WHERE id = ${claims.userId} AND is_active = TRUE AND deleted_at IS NULL
+  `;
+  const user = rows[0];
+  if (!user || claims.pinVersion !== pinVersion(user.pin_hash)) return null;
+  return {
+    ...claims,
+    role: user.role as SessionClaims['role'],
+    roomId: user.room_id ? String(user.room_id) : null,
+    memberId: user.member_id ? String(user.member_id) : null,
+    name: String(user.name),
+  };
 }
 
 export function jsonResponse(statusCode: number, body: unknown) {
@@ -355,6 +392,14 @@ export async function ensureSchema(): Promise<void> {
     )
   `;
 
+  await sql`
+    CREATE TABLE IF NOT EXISTS login_attempts (
+      key TEXT PRIMARY KEY,
+      attempts INTEGER NOT NULL,
+      window_ends_at TIMESTAMPTZ NOT NULL
+    )
+  `;
+
   // Seed fresh defaults if database has no settings/admin yet
   const existingSettings = await sql`SELECT id FROM app_settings WHERE id = 'default'`;
   if (existingSettings.length === 0) {
@@ -367,10 +412,11 @@ export async function ensureSchema(): Promise<void> {
 
   const existingAdmin = await sql`SELECT id FROM users WHERE role = 'admin' LIMIT 1`;
   if (existingAdmin.length === 0) {
-    const adminPin = process.env.DEFAULT_ADMIN_PIN || '1234';
+    // Without DEFAULT_ADMIN_PIN the admin has no PIN and cannot sign in until it is set (see auth.ts)
+    const adminPin = process.env.DEFAULT_ADMIN_PIN?.trim();
     await sql`
       INSERT INTO users (id, name, phone, role, pin_hash, is_active)
-      VALUES (${randomUUID()}, 'Hansaben (Aunty)', '', 'admin', ${hashPin(adminPin)}, TRUE)
+      VALUES (${randomUUID()}, 'Hansaben (Aunty)', '', 'admin', ${adminPin ? hashPin(adminPin) : null}, TRUE)
     `;
   }
 

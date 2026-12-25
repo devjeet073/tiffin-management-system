@@ -3,14 +3,18 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/database';
 import { seedDatabaseIfEmpty } from '../db/seed';
 import { getT } from '../i18n/translations';
-import { tiffinRepository } from '../repositories/tiffinRepository';
 import {
   type AuthSession,
   checkNeonHealth,
+  claimLocalData,
+  countUnsyncedRecords,
+  eraseLocalData,
   getSavedSession,
   type HealthStatus,
   loginToNeon,
+  rememberDataOwner,
   saveSession,
+  setUserPinInNeon,
   syncWithNeon,
 } from '../services/syncService';
 import type { AppSettings, LanguageCode, UserAccount } from '../types/domain';
@@ -23,6 +27,14 @@ interface BeforeInstallPromptEvent extends Event {
 
 const LOCAL_AUTH_KEY = 'tiffin_local_auth_user_id';
 const LOCAL_PINS_KEY = 'tiffin_local_pins_v1';
+const CLOUD_MODE_KEY = 'tiffin_cloud_mode_v1';
+const LANGUAGE_KEY = 'tiffin_language_v1';
+const REFRESH_INTERVAL_MS = 60_000;
+
+function getSavedLanguage(): LanguageCode | null {
+  const saved = localStorage.getItem(LANGUAGE_KEY);
+  return saved === 'en' || saved === 'gu' ? saved : null;
+}
 
 const DEFAULT_SETTINGS: AppSettings = {
   id: 'default',
@@ -78,43 +90,64 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const syncTimerRef = useRef<number | null>(null);
+  const runningSyncRef = useRef<Promise<void> | null>(null);
+  const [cloudMode, setCloudMode] = useState(
+    () => localStorage.getItem(CLOUD_MODE_KEY) === '1' || Boolean(getSavedSession())
+  );
+  const [language, setLanguageState] = useState<LanguageCode | null>(getSavedLanguage);
 
-  const syncNow = useCallback(async () => {
-    if (!navigator.onLine) return;
-    if (!getSavedSession()) return;
-    setIsSyncing(true);
-    setSyncError(null);
-    try {
-      const res = await syncWithNeon();
-      setLastSyncedAt(res.syncedAt);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sync failed';
-      setSyncError(msg);
-      if (msg.includes('Session expired')) {
-        setCloudSession(null);
-      }
-    } finally {
-      setIsSyncing(false);
+  const checkHealth = useCallback(async () => {
+    const health = await checkNeonHealth();
+    setNeonHealth(health);
+    // Being offline says nothing about the setup, so only a real answer changes the mode
+    if (health.reachable) {
+      const isCloud = health.mode === 'neon';
+      if (isCloud) localStorage.setItem(CLOUD_MODE_KEY, '1');
+      else localStorage.removeItem(CLOUD_MODE_KEY);
+      setCloudMode(isCloud);
     }
   }, []);
 
-  useEffect(() => {
-    seedDatabaseIfEmpty().then(async () => {
-      const health = await checkNeonHealth();
-      setNeonHealth(health);
-      if (health.databaseConnected && getSavedSession()) {
-        await syncNow();
+  const syncNow = useCallback((): Promise<void> => {
+    if (runningSyncRef.current) return runningSyncRef.current;
+    const run = async () => {
+      const session = getSavedSession();
+      if (!navigator.onLine || !session || session.mustChangePin) return;
+      setIsSyncing(true);
+      setSyncError(null);
+      try {
+        const res = await syncWithNeon();
+        setLastSyncedAt(res.syncedAt);
+      } catch (err) {
+        setSyncError(err instanceof Error ? err.message : 'Sync failed');
+        if (!getSavedSession()) setCloudSession(null);
+      } finally {
+        setIsSyncing(false);
       }
-      setReady(true);
+    };
+    const running = run().finally(() => {
+      runningSyncRef.current = null;
     });
-  }, [syncNow]);
+    runningSyncRef.current = running;
+    return running;
+  }, []);
+
+  const refresh = useCallback(async () => {
+    await checkHealth();
+    await syncNow();
+  }, [checkHealth, syncNow]);
+
+  useEffect(() => {
+    rememberDataOwner();
+    seedDatabaseIfEmpty()
+      .then(refresh)
+      .finally(() => setReady(true));
+  }, [refresh]);
 
   useEffect(() => {
     const onOnline = () => {
       setIsOnline(true);
-      if (neonHealth.databaseConnected && getSavedSession()) {
-        syncNow();
-      }
+      void refresh();
     };
     const onOffline = () => setIsOnline(false);
     const onBeforeInstall = (e: Event) => {
@@ -122,45 +155,57 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setInstallPrompt(e as BeforeInstallPromptEvent);
     };
     const onDataChanged = () => {
-      if (!neonHealth.databaseConnected || !getSavedSession() || !navigator.onLine) return;
       if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
-      syncTimerRef.current = window.setTimeout(() => {
-        syncNow();
+      syncTimerRef.current = window.setTimeout(async () => {
+        // An edit made during a running sync is not part of it, so sync again afterwards
+        await runningSyncRef.current;
+        await syncNow();
       }, 600);
     };
+    // Pick up changes from other phones while the app is on screen
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') void syncNow();
+    };
+    const refreshTimer = window.setInterval(refreshIfVisible, REFRESH_INTERVAL_MS);
 
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('tiffin-data-changed', onDataChanged);
+    document.addEventListener('visibilitychange', refreshIfVisible);
     return () => {
+      window.clearInterval(refreshTimer);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('tiffin-data-changed', onDataChanged);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
       if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     };
-  }, [neonHealth.databaseConnected, syncNow]);
+  }, [refresh, syncNow]);
 
   const dbSettings = useLiveQuery(() => db.settings.get('default'), []);
   const dbUsers = useLiveQuery(() => db.users.toArray(), []) ?? [];
 
   const settings = dbSettings ?? DEFAULT_SETTINGS;
+  // Language is a choice per device; the business setting is only the starting value
+  const lang = language ?? settings.language;
   const activeUsers = dbUsers.filter((u) => u.isActive);
 
   const cloudUser = cloudSession
     ? activeUsers.find((u) => u.id === cloudSession.user.id) ?? cloudSession.user
     : null;
-  const localUser = !neonHealth.databaseConnected && localAuthUserId
+  const localUser = !cloudMode && localAuthUserId
     ? activeUsers.find((u) => u.id === localAuthUserId) ?? null
     : null;
 
-  const authenticatedUser = neonHealth.databaseConnected ? cloudUser : localUser;
+  const authenticatedUser = cloudMode ? cloudUser : localUser;
   const isAuthenticated = Boolean(authenticatedUser);
   const currentUser = authenticatedUser ?? DEFAULT_USER;
 
-  const setLanguage = async (lang: LanguageCode) => {
-    await tiffinRepository.updateSettings({ language: lang });
+  const setLanguage = async (next: LanguageCode) => {
+    localStorage.setItem(LANGUAGE_KEY, next);
+    setLanguageState(next);
   };
 
   const triggerInstall = async () => {
@@ -177,8 +222,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Name or phone and PIN are required.');
     }
 
-    if (neonHealth.databaseConnected) {
+    if (cloudMode) {
+      if (!navigator.onLine) throw new Error('Connect to the internet to sign in.');
       const session = await loginToNeon(identifier, pin);
+      const claimed = await claimLocalData(session.user, (count) =>
+        window.confirm(
+          `This device has ${count} change(s) from another account that were never uploaded. Signing in will erase them. Continue?`
+        )
+      );
+      if (!claimed) throw new Error('Sign-in cancelled. The unsynced changes were kept.');
+      saveSession(session);
       setCloudSession(session);
       await syncNow();
       return;
@@ -210,11 +263,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLocalAuthUserId(match.id);
   };
 
-  const signOut = () => {
-    saveSession(null);
+  const signOut = async () => {
+    if (getSavedSession()) {
+      await syncNow();
+      const unsynced = await countUnsyncedRecords();
+      if (
+        unsynced > 0 &&
+        !window.confirm(
+          `${unsynced} change(s) are not uploaded yet. Signing out will erase them from this device. Sign out anyway?`
+        )
+      ) {
+        return;
+      }
+      saveSession(null);
+      await eraseLocalData();
+    }
     setCloudSession(null);
     localStorage.removeItem(LOCAL_AUTH_KEY);
     setLocalAuthUserId('');
+  };
+
+  const changePin = async (newPin: string) => {
+    const cleanPin = newPin.trim();
+    if (cleanPin.length < 4) throw new Error('PIN must be at least 4 digits.');
+    if (cloudMode) {
+      await setUserPinInNeon(cleanPin);
+      setCloudSession(getSavedSession());
+      await syncNow();
+      return;
+    }
+    const pins = { ...getLocalPins(), [currentUser.id]: cleanPin };
+    localStorage.setItem(LOCAL_PINS_KEY, JSON.stringify(pins));
   };
 
   return (
@@ -225,19 +304,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         settings,
         users: activeUsers,
         currentUser,
-        lang: settings.language,
+        lang,
         setLanguage,
-        t: getT(settings.language),
+        t: getT(lang),
         isOnline,
         canInstall: Boolean(installPrompt),
         triggerInstall,
         neonHealth,
+        cloudMode,
         cloudSession,
         isSyncing,
         lastSyncedAt,
         syncError,
         signIn,
         signOut,
+        changePin,
         syncNow,
       }}
     >
