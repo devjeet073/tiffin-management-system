@@ -5,7 +5,6 @@ import {
   House,
   IndianRupee,
   Menu,
-  UtensilsCrossed,
   WifiOff,
   type LucideIcon,
 } from 'lucide-react';
@@ -37,6 +36,7 @@ import { TodayPage, type LeaveGuard } from './pages/TodayPage';
 import { refreshPush } from './push';
 import { keepDataOnPhone } from './pwa';
 import type { MealType } from './types/domain';
+import { hideSplash } from './splash';
 import { formatShortDate, todayIso } from './utils/dateUtils';
 import { useToday } from './hooks/useToday';
 
@@ -62,18 +62,12 @@ const CUSTOMER_NAV: NavItem[] = [];
 function AppShell() {
   const { ready, isAuthenticated, cloudSession, currentUser } = useApp();
 
-  if (!ready) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center space-y-3">
-          <div className="w-16 h-16 rounded-3xl bg-terracotta text-white flex items-center justify-center mx-auto">
-            <UtensilsCrossed className="w-8 h-8" aria-hidden="true" />
-          </div>
-          <p className="text-lg font-semibold text-terracotta-dark">ટિફિન · Tiffin</p>
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (ready) hideSplash();
+  }, [ready]);
+
+  // The loading animation of index.html covers the page until then
+  if (!ready) return null;
   if (!isAuthenticated) return <LoginScreen />;
   if (cloudSession?.mustChangePin) return <ChangePinScreen />;
   // A new key per person, so the next sign-in starts on that person's first page

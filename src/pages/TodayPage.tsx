@@ -216,31 +216,6 @@ export function TodayPage({
         {mealLabel(mealType, lang)}, {formatDisplayDate(date, lang)}
       </h1>
 
-      {settings.activeMealTypes.length > 1 && (
-        <div className="flex gap-2">
-          {settings.activeMealTypes.map((meal) => {
-            const Icon = MEAL_ICONS[meal];
-            const isCurrent = meal === mealType;
-            return (
-              <button
-                key={meal}
-                type="button"
-                aria-pressed={isCurrent}
-                onClick={() => !isCurrent && show({ mealType: meal })}
-                className={`flex-1 min-h-16 px-1 py-2 rounded-2xl text-base font-semibold leading-tight flex flex-col items-center justify-center gap-1 ${
-                  isCurrent
-                    ? 'bg-white border-2 border-terracotta text-terracotta-dark'
-                    : 'glass-btn-light'
-                }`}
-              >
-                <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
-                {mealLabel(meal, lang)}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {/* Reaches the screen edges and a good way down, so there is room for a finger */}
       <div
         {...area}
@@ -266,6 +241,31 @@ export function TodayPage({
             <ChevronRight className="w-6 h-6 shrink-0" aria-hidden="true" />
           </button>
         </div>
+
+        {settings.activeMealTypes.length > 1 && (
+          <div className="flex gap-2">
+            {settings.activeMealTypes.map((meal) => {
+              const Icon = MEAL_ICONS[meal];
+              const isCurrent = meal === mealType;
+              return (
+                <button
+                  key={meal}
+                  type="button"
+                  aria-pressed={isCurrent}
+                  onClick={() => !isCurrent && show({ mealType: meal })}
+                  className={`flex-1 min-h-16 px-1 py-2 rounded-2xl text-base font-semibold leading-tight flex flex-col items-center justify-center gap-1 ${
+                    isCurrent
+                      ? 'bg-white border-2 border-terracotta text-terracotta-dark'
+                      : 'glass-btn-light'
+                  }`}
+                >
+                  <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
+                  {mealLabel(meal, lang)}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div ref={contentRef} className="space-y-3">
           {/* The top bar shows today's date, so another day must be clear before Masi writes */}

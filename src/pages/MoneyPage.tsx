@@ -6,8 +6,10 @@ import { Bi } from '../components/Bi';
 import { BillDetails } from '../components/BillDetails';
 import { DoneNotice, FailedNotice, type SimpleTextKey } from '../components/Notice';
 import { OwedAmount } from '../components/OwedAmount';
+import { OwedSheet } from '../components/OwedSheet';
 import { PaymentForm } from '../components/PaymentForm';
 import { Sheet } from '../components/Sheet';
+import { WhichDaysButton } from '../components/WhichDaysButton';
 import { useApp } from '../context/useApp';
 import { useAction } from '../hooks/useAction';
 import { useToday } from '../hooks/useToday';
@@ -28,6 +30,7 @@ import { roomPerson } from '../utils/roomUtils';
 type Texts = ReturnType<typeof getT>;
 type Open =
   | { kind: 'payment'; money: RoomMoney }
+  | { kind: 'days'; room: Room }
   // The preview is kept as shown, so new data cannot change the total under Masi's finger
   | { kind: 'bill'; room: Room; bill: BillPreview };
 
@@ -87,6 +90,7 @@ export function MoneyPage({
           <RoomCard
             key={money.room.id}
             money={money}
+            onWhichDays={() => setOpen({ kind: 'days', room: money.room })}
             onGotMoney={() => setOpen({ kind: 'payment', money })}
             onMakeBill={() => {
               if (money.hasPlan) onOpenBillForm(money.room.id);
@@ -99,6 +103,7 @@ export function MoneyPage({
       {open?.kind === 'payment' && (
         <GotMoneySheet money={open.money} onClose={() => setOpen(null)} onDone={() => finish('saved')} />
       )}
+      {open?.kind === 'days' && <OwedSheet room={open.room} onClose={() => setOpen(null)} />}
       {open?.kind === 'bill' && (
         <MakeBillSheet
           room={open.room}
@@ -114,10 +119,12 @@ export function MoneyPage({
 
 function RoomCard({
   money,
+  onWhichDays,
   onGotMoney,
   onMakeBill,
 }: {
   money: RoomMoney;
+  onWhichDays: () => void;
   onGotMoney: () => void;
   onMakeBill: () => void;
 }) {
@@ -146,6 +153,7 @@ function RoomCard({
         </span>
         <OwedAmount owed={owed} />
       </div>
+      {owed > 0 && <WhichDaysButton onClick={onWhichDays} />}
       <div className={`grid gap-2 ${canBill ? 'grid-cols-2' : ''}`}>
         <ActionButton
           look={owed > 0 ? 'main' : 'light'}

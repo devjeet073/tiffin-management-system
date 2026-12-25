@@ -29,7 +29,9 @@ import { getWeekday, todayIso } from '../utils/dateUtils';
 import {
   billTotals,
   buildMealLines,
+  CANCELLATION_REASON,
   changeRoomBalance,
+  CORRECTION_REASON,
   finalizeBill,
   isChargeable,
   reduceDebt,
@@ -144,7 +146,7 @@ async function decideMealRequest(
       if (decision === 'approved' && req.type === 'cancellation') {
         change.status = 'cancelled';
         delta = -meal.totalAmount;
-        reason = `Approved cancellation for billed ${meal.mealType} on ${meal.mealDate} (Bill ${linkedBill?.billNumber})`;
+        reason = `${CANCELLATION_REASON} ${meal.mealType} on ${meal.mealDate} (Bill ${linkedBill?.billNumber})`;
       } else if (decision === 'approved') {
         const quantity = req.requestedTotalQuantity ?? meal.totalQuantity;
         change.totalQuantity = quantity;
@@ -154,7 +156,7 @@ async function decideMealRequest(
           : roundMoney(quantity * meal.priceSnapshot);
         delta = roundMoney(change.totalAmount - meal.totalAmount);
         auditNote = `Updated qty ${meal.totalQuantity} → ${quantity}`;
-        reason = `Correction on finalized bill ${linkedBill?.billNumber}: ${meal.mealType} (${meal.mealDate}) qty ${meal.totalQuantity} → ${quantity}`;
+        reason = `${CORRECTION_REASON} ${linkedBill?.billNumber}: ${meal.mealType} (${meal.mealDate}) qty ${meal.totalQuantity} → ${quantity}`;
       }
       await db.mealEntries.update(meal.id, {
         ...change,

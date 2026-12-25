@@ -1,5 +1,5 @@
 import { db } from '../db/database';
-import type { Bill, BillLineItem, MealEntry, MealType, Room } from '../types/domain';
+import type { BalanceAdjustment, Bill, BillLineItem, MealEntry, MealType, Room } from '../types/domain';
 
 /**
  * Money rules shared by bills, payments and adjustments. Call these inside a transaction.
@@ -23,6 +23,15 @@ function touched() {
 /** Meals that are owed: approved, including those with a cancel or correction request undecided. */
 export function isChargeable(entry: MealEntry): boolean {
   return ['approved', 'cancellation_requested', 'correction_requested'].includes(entry.status);
+}
+
+/** How the reason starts when a meal on a finished bill is changed. Stored, so do not reword. */
+export const CORRECTION_REASON = 'Correction on finalized bill';
+export const CANCELLATION_REASON = 'Approved cancellation for billed';
+
+/** A balance change that only follows a meal's new price */
+export function isMealCorrection({ reason }: BalanceAdjustment): boolean {
+  return reason.startsWith(CORRECTION_REASON) || reason.startsWith(CANCELLATION_REASON);
 }
 
 export function buildMealLines(entries: MealEntry[]): BillLineItem[] {

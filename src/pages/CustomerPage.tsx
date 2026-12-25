@@ -18,6 +18,8 @@ import {
 import { ActionButton } from '../components/ActionButton';
 import { Bi } from '../components/Bi';
 import { MenuGroup, MenuItem } from '../components/Menu';
+import { OwedSheet } from '../components/OwedSheet';
+import { WhichDaysButton } from '../components/WhichDaysButton';
 import { MistakeButton } from '../components/MistakeButton';
 import { DoneNotice, type SimpleTextKey } from '../components/Notice';
 import { PaymentForm } from '../components/PaymentForm';
@@ -59,7 +61,9 @@ export function CustomerPage({
     () => loadCustomerHome(currentUser, mealTypes, today),
     [currentUser.id, currentUser.roomId, currentUser.memberId, mealTypes.join(), today]
   );
+  const isCustomer = currentUser.role === 'customer';
   const [isPaying, setIsPaying] = useState(false);
+  const [isShowingDays, setIsShowingDays] = useState(false);
   const { onMistake, mistakeDialog } = useMistake();
   const [done, setDone] = useState<SimpleTextKey | null>(null);
   const hideDone = useCallback(() => setDone(null), []);
@@ -74,7 +78,11 @@ export function CustomerPage({
       ) : (
         <>
           <TodayCard home={home} today={today} onMistake={onMistake} />
-          <OwedCard home={home} onPay={currentUser.role === 'customer' ? () => setIsPaying(true) : undefined} />
+          <OwedCard
+            home={home}
+            onPay={isCustomer ? () => setIsPaying(true) : undefined}
+            onWhichDays={isCustomer ? () => setIsShowingDays(true) : undefined}
+          />
           <button
             type="button"
             onClick={onOpenHistory}
@@ -126,6 +134,9 @@ export function CustomerPage({
             setDone('sentToMasi');
           }}
         />
+      )}
+      {isShowingDays && home && (
+        <OwedSheet room={home.money.room} onClose={() => setIsShowingDays(false)} />
       )}
       {mistakeDialog}
       <DoneNotice textKey={done} onHide={hideDone} />
@@ -231,7 +242,16 @@ function Answer({
   );
 }
 
-function OwedCard({ home, onPay }: { home: CustomerHome; onPay?: () => void }) {
+function OwedCard({
+  home,
+  onPay,
+  onWhichDays,
+}: {
+  home: CustomerHome;
+  onPay?: () => void;
+  /** Missing for family members, who only see their own part of a shared meal */
+  onWhichDays?: () => void;
+}) {
   const { t } = useApp();
   const { money, lastReport } = home;
   const { owed, reported } = money;
@@ -255,6 +275,7 @@ function OwedCard({ home, onPay }: { home: CustomerHome; onPay?: () => void }) {
           </p>
           {parts && <p className="text-base text-soft-ink mt-1">{parts}</p>}
         </div>
+        {onWhichDays && owed > 0 && <WhichDaysButton onClick={onWhichDays} />}
         {reported.map((payment) => (
           <div key={payment.id} className="rounded-2xl bg-turmeric p-3 flex items-center gap-3">
             <Clock className="w-6 h-6 shrink-0 text-terracotta-dark" aria-hidden="true" />

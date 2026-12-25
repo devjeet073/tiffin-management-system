@@ -206,7 +206,79 @@
   animation: cal-lift 0.32s ease-in both;
 }
 
+/* The loading animation in index.html: the boxes stack up, then steam rises until the app is ready */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  background: var(--color-cream);
+  color: var(--color-terracotta-dark);
+  font-size: 1.375rem;
+  font-weight: 700;
+  transition: opacity 0.25s ease-out;
+}
+
+#splash.splash-done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes splash-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-46px);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(3px);
+  }
+}
+
+@keyframes splash-steam {
+  0% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.splash-part {
+  animation: splash-drop 0.3s ease-out both;
+}
+.splash-part:nth-of-type(3) {
+  animation-delay: 0.1s;
+}
+.splash-part:nth-of-type(4) {
+  animation-delay: 0.2s;
+}
+.splash-part:nth-of-type(5) {
+  animation-delay: 0.3s;
+}
+
+.splash-steam {
+  animation: splash-steam 1.4s ease-in-out 0.5s infinite both;
+}
+.splash-steam:nth-child(2) {
+  animation-delay: 0.7s;
+}
+.splash-steam:nth-child(3) {
+  animation-delay: 0.9s;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .splash-part,
+  .splash-steam,
   .cal-arrow,
   .cal-drop,
   .cal-lift,

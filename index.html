@@ -18,7 +18,34 @@
   </head>
   <body>
     <div id="root"></div>
-    <noscript>Please turn on JavaScript to use Tiffin Ledger.</noscript>
+    <!-- Shows before the app's code has loaded. src/splash.ts takes it away, index.css moves it. -->
+    <div id="splash" role="status">
+      <svg viewBox="0 0 160 170" width="160" height="170" fill="none" aria-hidden="true">
+        <g stroke="#e0a04a" stroke-width="5" stroke-linecap="round">
+          <path class="splash-steam" d="M62 34q-7-7 0-14t0-14" />
+          <path class="splash-steam" d="M80 34q-7-7 0-14t0-14" />
+          <path class="splash-steam" d="M98 34q-7-7 0-14t0-14" />
+        </g>
+        <g class="splash-part">
+          <rect x="34" y="128" width="92" height="30" rx="9" fill="#a8431f" />
+          <rect x="44" y="136" width="30" height="5" rx="2.5" fill="#d98a63" />
+        </g>
+        <g class="splash-part">
+          <rect x="34" y="96" width="92" height="30" rx="9" fill="#f0b254" />
+          <rect x="44" y="104" width="30" height="5" rx="2.5" fill="#fdebcb" />
+        </g>
+        <g class="splash-part">
+          <rect x="34" y="64" width="92" height="30" rx="9" fill="#a8431f" />
+          <rect x="44" y="72" width="30" height="5" rx="2.5" fill="#d98a63" />
+        </g>
+        <g class="splash-part">
+          <path d="M34 62q0-16 18-16h56q18 0 18 16z" fill="#7a2f14" />
+          <rect x="68" y="39" width="24" height="9" rx="4.5" fill="#7a2f14" />
+        </g>
+      </svg>
+      <p>ટિફિન · Tiffin</p>
+      <noscript>Please turn on JavaScript to use Tiffin Ledger.</noscript>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
