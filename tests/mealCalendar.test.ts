@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, expect, it } from 'vitest';
-import { loadMoney } from '../src/repositories/moneySheet';
-import { loadMealCalendar, sumDays } from '../src/repositories/mealCalendar';
+import { db } from '../src/db/database';
+import { loadMoney, makeBill } from '../src/repositories/moneySheet';
+import { loadCalendarBills, loadMealCalendar, sumDays } from '../src/repositories/mealCalendar';
 import { tiffinRepository as repo } from '../src/repositories/tiffinRepository';
 import type { UserAccount } from '../src/types/domain';
 import { monthDates, monthGrid, stepDate, weekDates } from '../src/utils/calendar';
@@ -43,6 +44,32 @@ it('gives a family member their own share of a split meal', async () => {
   await addMeal('101', '2026-01-06', 0, split(0));
   expect(await totals(member)).toEqual({ total: 25, days: 1 });
   expect(await totals()).toEqual({ total: 175, days: 2 });
+});
+
+it('knows the days and prices of each finished bill', async () => {
+  const bill = async () =>
+    makeBill('101', (await loadMoney()).find((m) => m.room.id === '101')!.bill!, user('admin'));
+  const shown = async (who = customer) =>
+    (await loadCalendarBills(who, await loadMealCalendar(who))).map((b) => [
+      b.id,
+      Object.fromEntries([...b.meals.keys()].map((d) => [d, sumDays(b.meals, [d]).total])),
+    ]);
+  await addMeal('101', '2026-01-31', 4);
+  await addMeal('101', '2026-02-01', 2);
+  expect(await shown()).toEqual([]);
+  const first = await bill();
+  await addMeal('101', '2026-02-01', 1, { mealType: 'dinner' });
+  await addMeal('101', '2026-02-02', 3);
+  expect(await shown()).toEqual([[first, { '2026-01-31': 100, '2026-02-01': 50 }]]);
+  await db.bills.update(first, { createdAt: '2026-01-01' });
+  const second = await bill();
+  expect(await shown()).toEqual([
+    [second, { '2026-02-01': 25, '2026-02-02': 75 }],
+    [first, { '2026-01-31': 100, '2026-02-01': 50 }],
+  ]);
+  expect(await shown(user('customer', '102'))).toEqual([]);
+  await db.bills.update(second, { status: 'draft' });
+  expect(await shown()).toHaveLength(1);
 });
 
 it('covers a month in whole weeks from the chosen first day', () => {

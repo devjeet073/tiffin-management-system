@@ -27,3 +27,30 @@ export function sumDays(byDate: MealsByDate, dates: string[]): { total: number; 
     days: taken.filter((meals) => meals.length > 0).length,
   };
 }
+
+export interface CalendarBill {
+  id: string;
+  /** Only the meals on this bill, because a day can also have newer ones */
+  meals: MealsByDate;
+}
+
+/** The finished bills that these meals are on, newest first */
+export async function loadCalendarBills(
+  user: UserAccount,
+  meals: MealsByDate
+): Promise<CalendarBill[]> {
+  if (!user.roomId) return [];
+  const bills = await db.bills.where('roomId').equals(user.roomId).toArray();
+  return bills
+    .filter((b) => !b.deletedAt && b.status !== 'draft' && b.status !== 'cancelled')
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map(({ id }) => ({
+      id,
+      meals: new Map(
+        [...meals]
+          .map(([date, ofDay]) => [date, ofDay.filter((m) => m.entry.billId === id)] as const)
+          .filter(([, ofDay]) => ofDay.length > 0)
+      ),
+    }))
+    .filter((bill) => bill.meals.size > 0);
+}

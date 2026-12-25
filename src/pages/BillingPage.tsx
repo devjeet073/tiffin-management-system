@@ -6,15 +6,18 @@ import {
   Download,
   FileText,
   IndianRupee,
+  MessageCircle,
   Printer,
   Wallet,
   X,
 } from 'lucide-react';
+import { BillShareSheet } from '../components/BillShare';
 import { StatusBadge } from '../components/StatusBadge';
 import { Switch } from '../components/Switch';
 import { useApp } from '../context/useApp';
 import { db } from '../db/database';
 import { useModalBackHandler } from '../hooks/useModalBackHandler';
+import { canSendBill } from '../repositories/billReceipt';
 import { tiffinRepository } from '../repositories/tiffinRepository';
 import type {
   BalanceAction,
@@ -102,6 +105,8 @@ export function BillingPage({ startRoomId = '' }: { startRoomId?: string }) {
   const [adjError, setAdjError] = useState('');
   const balanceLabel = (balance: number) =>
     `${balance < 0 ? t.billing.credit : t.billing.due}: ${formatCurrency(Math.abs(balance))}`;
+
+  const [sendBillId, setSendBillId] = useState<string | null>(null);
 
   // Printable bill preview
   const [printBill, setPrintBill] = useState<Bill | null>(null);
@@ -252,6 +257,8 @@ export function BillingPage({ startRoomId = '' }: { startRoomId?: string }) {
 
   return (
     <div className="space-y-5">
+      {sendBillId && <BillShareSheet billId={sendBillId} onClose={() => setSendBillId(null)} />}
+
       {/* Printable Invoice Overlay */}
       {printBill && (
         <div className="bg-white rounded-2xl p-6 border-2 border-slate-800 shadow-lg print:border-0 print:shadow-none">
@@ -555,6 +562,14 @@ export function BillingPage({ startRoomId = '' }: { startRoomId?: string }) {
                           className="px-2.5 py-1 rounded-lg bg-terracotta text-white text-xs font-semibold hover:bg-terracotta-dark"
                         >
                           {t.billing.finalizeBill}
+                        </button>
+                      )}
+                      {isAdmin && canSendBill(bill.status) && (
+                        <button
+                          onClick={() => setSendBillId(bill.id)}
+                          className="inline-flex items-center gap-1 px-3 min-h-11 rounded-full bg-leaf text-white text-sm font-semibold"
+                        >
+                          <MessageCircle className="w-4 h-4" aria-hidden="true" /> WhatsApp
                         </button>
                       )}
                       <button

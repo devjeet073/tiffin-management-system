@@ -1,9 +1,16 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type PointerEvent, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApp } from '../context/useApp';
+import { useHold } from '../hooks/useHold';
 import type { getT } from '../i18n/translations';
-import { loadMealCalendar, sumDays, type MealsByDate } from '../repositories/mealCalendar';
+import {
+  loadCalendarBills,
+  loadMealCalendar,
+  sumDays,
+  type CalendarBill,
+  type MealsByDate,
+} from '../repositories/mealCalendar';
 import type { LanguageCode, MealType } from '../types/domain';
 import { monthDates, monthGrid, stepDate, weekDates, type CalendarView } from '../utils/calendar';
 import { formatCurrency, formatDisplayDate, formatMonth } from '../utils/dateUtils';
@@ -13,6 +20,7 @@ import { MealPrice } from './MealPrice';
 const VIEWS: CalendarView[] = ['day', 'week', 'month'];
 const MEAL_ORDER: MealType[] = ['breakfast', 'lunch', 'dinner'];
 const NO_MEALS: MealsByDate = new Map();
+const NO_BILLS: CalendarBill[] = [];
 
 type Texts = ReturnType<typeof getT>;
 
@@ -40,14 +48,25 @@ export function MealCalendar({ today }: { today: string }) {
   const [view, setView] = useState<CalendarView>('month');
   const [date, setDate] = useState(today);
   const loaded = useLiveQuery(
-    () => loadMealCalendar(currentUser),
+    async () => {
+      const byDate = await loadMealCalendar(currentUser);
+      return { meals: byDate, bills: await loadCalendarBills(currentUser, byDate) };
+    },
     [currentUser.id, currentUser.roomId, currentUser.memberId]
   );
-  const meals = loaded ?? NO_MEALS;
+  const meals = loaded?.meals ?? NO_MEALS;
+  const bills = loaded?.bills ?? NO_BILLS;
+  const [heldBillId, setHeldBillId] = useState<string | null>(null);
+  const heldBill = view === 'month' ? bills.find((b) => b.id === heldBillId) : undefined;
+  const hold = useHold();
 
   const week = weekDates(date, settings.weekStartDay);
   const shown = view === 'day' ? [date] : view === 'week' ? week : monthDates(date);
-  const { total, days } = sumDays(meals, shown);
+  // A bill can also have days outside this month
+  const { total, days } = heldBill
+    ? sumDays(heldBill.meals, [...heldBill.meals.keys()])
+    : sumDays(meals, shown);
+  const hasBilledDay = shown.some((day) => bills.some((b) => b.meals.has(day)));
   const openDay = (day: string) => {
     setDate(day);
     setView('day');
@@ -57,6 +76,8 @@ export function MealCalendar({ today }: { today: string }) {
   return (
     <section
       aria-label={t.simple.calendar}
+      {...hold.area}
+      onClick={() => setHeldBillId(null)}
       className="h-full overflow-y-auto overscroll-contain"
     >
       <div className="min-h-full max-w-2xl mx-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3">
@@ -88,9 +109,23 @@ export function MealCalendar({ today }: { today: string }) {
           </StepButton>
         </div>
 
-        {view === 'month' && <MonthView {...props} />}
+        {view === 'month' && (
+          <MonthView
+            {...props}
+            onOpen={heldBill ? () => setHeldBillId(null) : openDay}
+            bills={bills}
+            heldBill={heldBill}
+            onPress={(e, bill) => hold.start(e, () => setHeldBillId(bill.id))}
+          />
+        )}
         {view === 'week' && <WeekView {...props} week={week} />}
         {view === 'day' && <DayView {...props} week={week} />}
+
+        {view === 'month' && hasBilledDay && (
+          <p className="text-center text-base text-soft-ink">
+            {heldBill ? t.simple.tapToGoBack : t.simple.holdForBill}
+          </p>
+        )}
 
         <div className="flex gap-2">
           <div
@@ -102,7 +137,9 @@ export function MealCalendar({ today }: { today: string }) {
                 text={(x) =>
                   view === 'day'
                     ? x.simple.dayTotal
-                    : `${x.simple.total} · ${days} ${days === 1 ? x.simple.oneDay : x.simple.manyDays}`
+                    : heldBill
+                      ? x.simple.mealsInBill
+                      : `${x.simple.total} · ${days} ${days === 1 ? x.simple.oneDay : x.simple.manyDays}`
                 }
                 smallClass="text-inherit"
               />
@@ -167,8 +204,21 @@ function useDayLabel(meals: MealsByDate) {
       .join(', ');
 }
 
-function MonthView({ date, today, meals, onOpen }: ViewProps) {
-  const { settings } = useApp();
+function MonthView({
+  date,
+  today,
+  meals,
+  onOpen,
+  bills,
+  heldBill,
+  onPress,
+}: ViewProps & {
+  bills: CalendarBill[];
+  /** While set, only the days of this bill are clear */
+  heldBill?: CalendarBill;
+  onPress: (e: PointerEvent, bill: CalendarBill) => void;
+}) {
+  const { settings, t } = useApp();
   const label = useDayLabel(meals);
   const grid = monthGrid(date, settings.weekStartDay);
   return (
@@ -183,17 +233,26 @@ function MonthView({ date, today, meals, onOpen }: ViewProps) {
           </div>
         ))}
       </div>
-      <div className="flex-1 grid grid-cols-7 auto-rows-[minmax(4.25rem,1fr)] gap-px">
+      <div className="flex-1 grid grid-cols-7 auto-rows-[minmax(4rem,1fr)] gap-px">
         {grid.map((day) => {
           const isInside = day.slice(0, 7) === date.slice(0, 7);
+          const bill = bills.find((b) => b.meals.has(day));
+          const isHeld = heldBill?.meals.has(day);
+          const look = heldBill && !isHeld ? 'blur-[3px] opacity-40' : '';
+          const price = isHeld
+            ? priceOf(heldBill!.meals, day)
+            : isInside && priceOf(meals, day);
           return (
             <button
               key={day}
               type="button"
-              aria-label={label(day)}
+              aria-label={bill ? `${label(day)}, ${t.simple.inBill}` : label(day)}
               aria-current={day === today ? 'date' : undefined}
+              onPointerDown={bill && ((e) => onPress(e, bill))}
               onClick={() => onOpen(day)}
-              className={`min-w-0 pt-1 flex flex-col items-center gap-0.5 focus-visible:-outline-offset-3 ${
+              className={`min-w-0 pt-1 flex flex-col items-center gap-0.5 transition-[filter,opacity] duration-300 focus-visible:-outline-offset-3 ${look} ${
+                bill && (isInside || isHeld) ? 'bill-day' : ''
+              } ${
                 day === date ? 'bg-turmeric' : isInside ? 'bg-white' : 'bg-cream'
               }`}
             >
@@ -208,8 +267,12 @@ function MonthView({ date, today, meals, onOpen }: ViewProps) {
               >
                 {dayNumber(day)}
               </span>
-              <span className="text-sm leading-tight font-semibold tracking-tight text-terracotta-dark">
-                {isInside && priceOf(meals, day)}
+              <span
+                className={`leading-tight tracking-tight text-terracotta-dark ${
+                  isHeld ? 'text-base sm:text-xl font-bold' : 'text-sm font-semibold'
+                }`}
+              >
+                {price}
               </span>
             </button>
           );

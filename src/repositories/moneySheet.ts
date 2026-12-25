@@ -131,17 +131,17 @@ export function totalToCollect(rows: RoomMoney[]): number {
   return roundMoney(rows.reduce((sum, m) => sum + Math.max(0, m.owed), 0));
 }
 
-/** Makes the previewed bill final, or finishes the draft it was made from. */
+/** Makes the previewed bill final, or finishes the draft it was made from. Returns its id. */
 export async function makeBill(
   roomId: string,
   preview: BillPreview,
   actor: UserAccount
-): Promise<void> {
+): Promise<string> {
   if (preview.draftId) {
     await tiffinRepository.finalizeDraftBill(preview.draftId, actor);
-    return;
+    return preview.draftId;
   }
-  await tiffinRepository.generateBill(
+  const bill = await tiffinRepository.generateBill(
     {
       roomId,
       // Has no effect without fixed-price plans, and those use the detailed form
@@ -154,6 +154,7 @@ export async function makeBill(
     },
     actor
   );
+  return bill.id;
 }
 
 /** The server refuses more than this from a customer */

@@ -1,9 +1,10 @@
 import { useCallback, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { FileText, IndianRupee } from 'lucide-react';
+import { CheckCircle2, FileText, IndianRupee } from 'lucide-react';
 import { ActionButton } from '../components/ActionButton';
 import { Bi } from '../components/Bi';
 import { BillDetails } from '../components/BillDetails';
+import { BillShare } from '../components/BillShare';
 import { DoneNotice, FailedNotice, type SimpleTextKey } from '../components/Notice';
 import { OwedAmount } from '../components/OwedAmount';
 import { OwedSheet } from '../components/OwedSheet';
@@ -109,7 +110,6 @@ export function MoneyPage({
           room={open.room}
           bill={open.bill}
           onClose={() => setOpen(null)}
-          onDone={() => finish('billMade')}
         />
       )}
       <DoneNotice textKey={done} onHide={hideDone} />
@@ -295,16 +295,30 @@ function MakeBillSheet({
   room,
   bill,
   onClose,
-  onDone,
 }: {
   room: Room;
   bill: BillPreview;
   onClose: () => void;
-  onDone: () => void;
 }) {
   const { currentUser } = useApp();
   const { run, isBusy, hasFailed } = useAction();
+  const [madeId, setMadeId] = useState<string | null>(null);
   const buttonText = (x: Texts) => (bill.draftId ? x.simple.finishBill : x.simple.makeBill);
+  if (madeId) {
+    return (
+      <Sheet
+        title={
+          <span className="flex items-center gap-2 text-leaf">
+            <CheckCircle2 className="w-7 h-7 shrink-0" aria-hidden="true" />
+            <Bi text={(x) => x.simple.billMade} />
+          </span>
+        }
+        onClose={onClose}
+      >
+        <BillShare billId={madeId} />
+      </Sheet>
+    );
+  }
   return (
     <Sheet
       title={
@@ -320,7 +334,9 @@ function MakeBillSheet({
         text={buttonText}
         disabled={isBusy}
         icon={<FileText className="w-6 h-6 shrink-0" aria-hidden="true" />}
-        onClick={() => void run(() => makeBill(room.id, bill, currentUser), onDone)}
+        onClick={() =>
+          void run(async () => setMadeId(await makeBill(room.id, bill, currentUser)))
+        }
       />
     </Sheet>
   );

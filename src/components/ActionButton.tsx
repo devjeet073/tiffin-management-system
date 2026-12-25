@@ -5,6 +5,7 @@ import { Bi } from './Bi';
 const LOOKS = {
   main: ['glass-btn-dark font-bold', 'text-white'],
   light: ['glass-btn-light font-semibold', 'text-inherit'],
+  whatsapp: ['bg-leaf text-white font-bold', 'text-white'],
   danger: ['bg-rose-700 text-white font-bold', 'text-white'],
 } as const;
 

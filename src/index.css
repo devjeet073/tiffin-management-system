@@ -206,6 +206,45 @@
   animation: cal-lift 0.32s ease-in both;
 }
 
+@keyframes bill-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* A light that runs around a calendar day that is on a bill. Only a turning layer moves, which
+   phones draw cheaply; the second layer covers all but its edge. */
+.bill-day {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.bill-day::before,
+.bill-day::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+}
+
+.bill-day::before {
+  inset: -60%;
+  background: conic-gradient(
+    var(--color-terracotta) 0 20%,
+    #f2b544 35%,
+    var(--color-slate-300) 50%,
+    #f2b544 65%,
+    var(--color-terracotta) 80%
+  );
+  animation: bill-turn 3s linear infinite;
+}
+
+.bill-day::after {
+  inset: 3px;
+  border-radius: 8px;
+  background: inherit;
+}
+
 /* The loading animation in index.html: the boxes stack up, then steam rises until the app is ready */
 #splash {
   position: fixed;
@@ -282,6 +321,7 @@
   .cal-arrow,
   .cal-drop,
   .cal-lift,
+  .bill-day::before,
   .bump {
     animation: none;
   }
