@@ -3,14 +3,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../src/db/database';
 import { tiffinRepository as repo } from '../src/repositories/tiffinRepository';
 import { loadTodayRows, needsSave, saveTodayRows } from '../src/repositories/todaySheet';
-import type { MealEntry, UserAccount } from '../src/types/domain';
+import type { MealEntry } from '../src/types/domain';
 import { addDaysIso, todayIso } from '../src/utils/dateUtils';
+import { startFresh, user } from './testData';
 
 const today = todayIso();
 const yesterday = addDaysIso(today, -1);
-const user = (role: 'admin' | 'customer'): UserAccount => ({
-  id: role, name: role, role, phone: '', isActive: true, createdAt: '', updatedAt: '',
-});
 const masi = user('admin');
 const customer = user('customer');
 const ids: Record<string, string> = {};
@@ -36,19 +34,8 @@ const stored = async (room: string): Promise<MealEntry[]> =>
 const balance = async (room: string) => (await db.rooms.get(ids[room]))!.outstandingBalance;
 
 beforeEach(async () => {
-  await Promise.all(db.tables.map((t) => t.clear()));
-  await db.settings.put({
-    id: 'default', createdAt: '', updatedAt: '', businessName: '', adminName: '', adminPhone: '', upiId: '',
-    billingUnit: 'bhakri', bhakriPrice: 25, tiffinPrice: 85, weekStartDay: 1, language: 'gu',
-    activeMealTypes: ['lunch', 'dinner'], currencySymbol: '₹',
-  });
-  for (const n of ['101', '102', '103']) {
-    await db.rooms.add({
-      id: n, createdAt: '', updatedAt: '', roomNumber: n, name: `Room ${n}`, primaryCustomerName: n,
-      contactPhone: '', billingMode: 'consumption', mealPreferences: '', outstandingBalance: 0, isActive: true,
-    });
-    ids[n] = n;
-  }
+  await startFresh();
+  for (const n of ['101', '102', '103']) ids[n] = n;
 });
 
 describe('starting numbers', () => {

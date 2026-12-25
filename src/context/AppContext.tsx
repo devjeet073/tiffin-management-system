@@ -18,6 +18,7 @@ import {
   syncWithNeon,
 } from '../services/syncService';
 import type { AppSettings, LanguageCode, UserAccount } from '../types/domain';
+import { minPinLength, pinProblem } from '../utils/pinRules';
 import { AppContext } from './useApp';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -285,7 +286,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const changePin = async (newPin: string) => {
     const cleanPin = newPin.trim();
-    if (cleanPin.length < 4) throw new Error('PIN must be at least 4 digits.');
+    const isAdmin = currentUser.role === 'admin';
+    const problem = pinProblem(cleanPin, isAdmin);
+    if (problem === 'short') {
+      throw new Error(`${getT(lang).simple.pinShort} ${minPinLength(isAdmin)}`);
+    }
+    if (problem === 'easy') throw new Error(getT(lang).simple.pinEasy);
     if (cloudMode) {
       await setUserPinInNeon(cleanPin);
       setCloudSession(getSavedSession());

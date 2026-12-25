@@ -3,7 +3,7 @@ import { Cloud, Languages, Lock, Phone, UtensilsCrossed, WifiOff } from 'lucide-
 import { useApp } from '../context/useApp';
 
 export function LoginScreen() {
-  const { signIn, lang, setLanguage, settings, cloudMode, isOnline } = useApp();
+  const { signIn, lang, t, setLanguage, settings, cloudMode, isOnline } = useApp();
   const [identifier, setIdentifier] = useState('');
   const [pin, setPin] = useState('');
   const [loading, setLoading] = useState(false);
@@ -36,9 +36,6 @@ export function LoginScreen() {
               <h1 className="font-bold text-base text-[#3A2116]">
                 {settings.businessName || "Aunty's Home Tiffin"}
               </h1>
-              <p className="text-xs text-[#755B4C]">
-                {cloudMode ? 'Neon Postgres Cloud' : 'Local Ledger'}
-              </p>
             </div>
           </div>
 
@@ -58,17 +55,12 @@ export function LoginScreen() {
             <h2 className="text-xl font-extrabold text-[#3A2116]">
               {lang === 'gu' ? 'એપમાં સાઇન ઇન કરો' : 'Sign In to Continue'}
             </h2>
-            <p className="text-xs text-[#755B4C]">
-              {lang === 'gu'
-                ? 'આન્ટી (એડમિન), મુખ્ય ગ્રાહક અથવા રૂમના સભ્ય તરીકે લૉગિન કરો.'
-                : 'Log in as Admin (Aunty), Primary Customer, or Room Member.'}
-            </p>
           </div>
 
           {!isOnline && cloudMode && (
             <div className="flex items-center gap-2 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
               <WifiOff className="w-4 h-4 shrink-0" />
-              <span>Internet connection is required for first-time sign-in.</span>
+              <span>{t.simple.needInternet}</span>
             </div>
           )}
 
@@ -84,7 +76,7 @@ export function LoginScreen() {
                   autoComplete="username"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="admin or 9876543210"
+                  placeholder="9876543210"
                   className="w-full rounded-2xl glass-input pl-10 pr-3.5 py-2.5 text-sm"
                 />
               </div>
@@ -137,10 +129,7 @@ export function LoginScreen() {
             </div>
             <p>
               {cloudMode ? (
-                <>
-                  Customers &amp; members sign in with their registered phone or name. The first PIN
-                  is <strong>1234</strong>, and you will be asked to choose your own.
-                </>
+                t.simple.signInHelp
               ) : (
                 <>
                   Admin login: <strong>admin</strong> • Default PIN: <strong>1234</strong> (you can

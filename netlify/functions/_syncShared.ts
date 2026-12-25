@@ -16,6 +16,9 @@ export interface SyncPayload {
   notifications?: Row[];
 }
 
+/** A problem with the sent data that is safe to describe to the sender */
+export class InputError extends Error {}
+
 export interface RejectedRow {
   table: keyof SyncPayload;
   id: string;
@@ -35,10 +38,12 @@ export function createRowSaver(rejected: RejectedRow[]): EachRow {
       try {
         await save(row);
       } catch (error) {
+        const isInputError = error instanceof InputError;
+        if (!isInputError) console.error(`Could not save ${table} row`, error);
         rejected.push({
           table,
-          id: String(row.id),
-          error: error instanceof Error ? error.message : 'Could not be saved',
+          id: String(row?.id),
+          error: isInputError ? error.message : 'Could not be saved',
         });
       }
     }

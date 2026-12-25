@@ -470,11 +470,11 @@ export function SetupPage({ section }: { section?: SetupSection }) {
               <input
                 type="password"
                 inputMode="numeric"
-                minLength={4}
+                minLength={isAdmin ? 6 : 4}
                 required
                 value={newPin}
                 onChange={(e) => setNewPin(e.target.value)}
-                placeholder="New PIN (min 4)"
+                placeholder={isAdmin ? "New PIN (6+)" : "New PIN (4+)"}
                 className="rounded-full border border-[#F0DFC8] pl-8 pr-3 py-1.5 text-xs w-36"
               />
             </div>

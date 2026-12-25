@@ -1,21 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  Bell,
-  Building2,
   ChevronLeft,
   House,
   IndianRupee,
   Languages,
-  LogOut,
   Menu,
-  ReceiptIndianRupee,
-  RefreshCw,
-  Settings,
   UtensilsCrossed,
   WifiOff,
   type LucideIcon,
 } from 'lucide-react';
+import { InstallNotice, UpdateNotice } from './components/AppNotices';
 import { Bi } from './components/Bi';
 import { ChangePinScreen } from './components/ChangePinScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -29,13 +24,18 @@ import { hasOpenModal } from './hooks/useModalBackHandler';
 import { useStaggerEntrance } from './hooks/useMotion';
 import type { getT } from './i18n/translations';
 import { BillingPage } from './pages/BillingPage';
+import { CustomerPage } from './pages/CustomerPage';
 import { MealsPage, type MealFocus } from './pages/MealsPage';
+import { MoneyPage } from './pages/MoneyPage';
 import { MorePage } from './pages/MorePage';
 import { RoomsPage } from './pages/RoomsPage';
 import { SetupPage, type SetupSection } from './pages/SetupPage';
 import { TodayPage, type LeaveGuard } from './pages/TodayPage';
+import { keepDataOnPhone } from './pwa';
 
-type ViewKey = 'today' | 'more' | 'rooms' | 'meals' | 'billing' | 'settings';
+type ViewKey = 'home' | 'today' | 'money' | 'more' | 'rooms' | 'meals' | 'billing' | 'settings';
+
+const NARROW_VIEWS: ViewKey[] = ['home', 'today', 'money', 'more'];
 
 interface NavItem {
   key: ViewKey;
@@ -45,16 +45,12 @@ interface NavItem {
 
 const ADMIN_NAV: NavItem[] = [
   { key: 'today', text: (t) => t.simple.today, icon: House },
-  { key: 'billing', text: (t) => t.simple.money, icon: IndianRupee },
+  { key: 'money', text: (t) => t.simple.money, icon: IndianRupee },
   { key: 'more', text: (t) => t.simple.more, icon: Menu },
 ];
 
-const CUSTOMER_NAV: NavItem[] = [
-  { key: 'rooms', text: (t) => t.nav.rooms, icon: Building2 },
-  { key: 'meals', text: (t) => t.nav.meals, icon: UtensilsCrossed },
-  { key: 'billing', text: (t) => t.nav.billing, icon: ReceiptIndianRupee },
-  { key: 'settings', text: (t) => t.nav.settings, icon: Settings },
-];
+/** Customers and members have one page, so they need no tabs */
+const CUSTOMER_NAV: NavItem[] = [];
 
 function AppShell() {
   const { ready, isAuthenticated, cloudSession, currentUser } = useApp();
@@ -85,16 +81,13 @@ function MainScreen() {
     setLanguage,
     t,
     isOnline,
-    cloudSession,
-    isSyncing,
-    signOut,
-    syncNow,
   } = useApp();
   const isAdmin = currentUser.role === 'admin';
   const nav = isAdmin ? ADMIN_NAV : CUSTOMER_NAV;
 
-  const [view, setView] = useState<ViewKey>(nav[0].key);
+  const [view, setView] = useState<ViewKey>(isAdmin ? 'today' : 'home');
   const [mealFocus, setMealFocus] = useState<MealFocus | null>(null);
+  const [billRoomId, setBillRoomId] = useState('');
   const [setupSection, setSetupSection] = useState<SetupSection | undefined>();
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -104,6 +97,10 @@ function MainScreen() {
   const leaveGuardRef = useRef<LeaveGuard | null>(null);
   const setLeaveGuard = useCallback((guard: LeaveGuard | null) => {
     leaveGuardRef.current = guard;
+  }, []);
+
+  useEffect(() => {
+    void keepDataOnPhone();
   }, []);
 
   useStaggerEntrance(mainRef, view);
@@ -148,6 +145,11 @@ function MainScreen() {
     goTo('meals');
   };
 
+  const openBills = (roomId: string) => {
+    setBillRoomId(roomId);
+    goTo('billing');
+  };
+
   const openAddRoom = () => {
     setOpenAddRoomTrigger(true);
     goTo('rooms');
@@ -169,7 +171,7 @@ function MainScreen() {
     useLiveQuery(() => db.payments.filter((p) => p.status === 'pending').count(), []) ?? 0;
 
   const badges: Partial<Record<ViewKey, number>> = isAdmin
-    ? { billing: reportedPayments, more: unreadCount }
+    ? { money: reportedPayments, more: unreadCount }
     : {};
   const isSubPage = isAdmin && !nav.some((item) => item.key === view);
   const currentTab = isSubPage ? 'more' : view;
@@ -193,26 +195,6 @@ function MainScreen() {
           )}
 
           <div className="flex items-center gap-2 shrink-0">
-            {!isAdmin && (
-              <>
-                {cloudSession && (
-                  <HeaderButton
-                    label={t.simple.syncNow}
-                    onClick={() => void syncNow()}
-                    disabled={isSyncing}
-                  >
-                    <RefreshCw className={`w-5 h-5 ${isSyncing ? 'animate-spin' : ''}`} />
-                  </HeaderButton>
-                )}
-                <HeaderButton label={t.common.notifications} onClick={() => setNotifOpen(true)}>
-                  <Bell className="w-5 h-5" />
-                  {unreadCount > 0 && <CountBadge count={unreadCount} />}
-                </HeaderButton>
-                <HeaderButton label={t.simple.signOut} onClick={() => void signOut()}>
-                  <LogOut className="w-5 h-5" />
-                </HeaderButton>
-              </>
-            )}
             <button
               type="button"
               onClick={() => void setLanguage(lang === 'en' ? 'gu' : 'en')}
@@ -232,9 +214,20 @@ function MainScreen() {
 
       <main
         ref={mainRef}
-        className={`${view === 'today' || view === 'more' ? 'max-w-2xl' : 'max-w-5xl'} mx-auto px-4 sm:px-6 pt-4 pb-6`}
+        className={`${NARROW_VIEWS.includes(view) ? 'max-w-2xl' : 'max-w-5xl'} mx-auto px-4 sm:px-6 pt-4 pb-6`}
       >
+        <div className="space-y-3 mb-3 empty:hidden print:hidden">
+          <UpdateNotice />
+          {!isSubPage && <InstallNotice />}
+        </div>
         <ErrorBoundary key={view}>
+          {view === 'home' && (
+            <CustomerPage
+              unreadCount={unreadCount}
+              onOpenMessages={() => setNotifOpen(true)}
+              onOpenProfile={() => setProfileOpen(true)}
+            />
+          )}
           {view === 'today' && (
             <TodayPage
               setLeaveGuard={setLeaveGuard}
@@ -242,6 +235,7 @@ function MainScreen() {
               onOpenMeal={openMeals}
             />
           )}
+          {view === 'money' && <MoneyPage onAddRoom={openAddRoom} onOpenBillForm={openBills} />}
           {view === 'more' && (
             <MorePage
               unreadCount={unreadCount}
@@ -249,6 +243,7 @@ function MainScreen() {
               onOpenProfile={() => setProfileOpen(true)}
               onOpenRooms={() => goTo('rooms')}
               onOpenMeals={() => openMeals(null)}
+              onOpenBills={() => openBills('')}
               onOpenSetup={(section) => {
                 setSetupSection(section);
                 goTo('settings');
@@ -262,40 +257,42 @@ function MainScreen() {
             />
           )}
           {view === 'meals' && (
-            <MealsPage onRedirectToAddRoom={openAddRoom} focus={isAdmin ? mealFocus : null} />
+            <MealsPage onRedirectToAddRoom={openAddRoom} focus={mealFocus} />
           )}
-          {view === 'billing' && <BillingPage />}
-          {view === 'settings' && <SetupPage section={isAdmin ? setupSection : undefined} />}
+          {view === 'billing' && <BillingPage startRoomId={billRoomId} />}
+          {view === 'settings' && <SetupPage section={setupSection} />}
         </ErrorBoundary>
       </main>
 
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-line pb-[env(safe-area-inset-bottom)] print:hidden">
-        <div className="max-w-2xl mx-auto px-2 h-19 flex items-stretch gap-1">
-          {nav.map((item) => {
-            const isCurrent = currentTab === item.key;
-            const badge = badges[item.key] ?? 0;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                aria-current={isCurrent ? 'page' : undefined}
-                onClick={() => goTo(item.key)}
-                className={`flex-1 min-w-0 my-1.5 rounded-2xl flex flex-col items-center justify-center text-base text-center leading-tight ${
-                  isCurrent
-                    ? 'bg-turmeric text-terracotta-dark font-bold'
-                    : 'text-soft-ink font-semibold'
-                }`}
-              >
-                <span className="relative">
-                  <item.icon className="w-6 h-6" aria-hidden="true" />
-                  {badge > 0 && <CountBadge count={badge} />}
-                </span>
-                {isAdmin ? <Bi text={item.text} smallClass="text-inherit" /> : item.text(t)}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {nav.length > 0 && (
+        <nav className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-line pb-[env(safe-area-inset-bottom)] print:hidden">
+          <div className="max-w-2xl mx-auto px-2 h-19 flex items-stretch gap-1">
+            {nav.map((item) => {
+              const isCurrent = currentTab === item.key;
+              const badge = badges[item.key] ?? 0;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-current={isCurrent ? 'page' : undefined}
+                  onClick={() => goTo(item.key)}
+                  className={`flex-1 min-w-0 my-1.5 rounded-2xl flex flex-col items-center justify-center text-base text-center leading-tight ${
+                    isCurrent
+                      ? 'bg-turmeric text-terracotta-dark font-bold'
+                      : 'text-soft-ink font-semibold'
+                  }`}
+                >
+                  <span className="relative">
+                    <item.icon className="w-6 h-6" aria-hidden="true" />
+                    {badge > 0 && <CountBadge count={badge} />}
+                  </span>
+                  <Bi text={item.text} smallClass="text-inherit" />
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       <NotificationsDrawer open={notifOpen} onClose={() => setNotifOpen(false)} />
       {profileOpen && <ProfileModal onClose={() => setProfileOpen(false)} />}
@@ -305,34 +302,11 @@ function MainScreen() {
 
 function CountBadge({ count }: { count: number }) {
   return (
-    <span className="absolute -top-1 -right-4 min-w-5 h-5 px-1 rounded-full bg-terracotta text-white text-xs font-bold flex items-center justify-center">
+    <span
+      className="absolute -top-1 -right-4 min-w-5 h-5 px-1 rounded-full bg-terracotta text-white text-xs font-bold flex items-center justify-center"
+    >
       {count}
     </span>
-  );
-}
-
-function HeaderButton({
-  label,
-  onClick,
-  disabled,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      disabled={disabled}
-      className="relative w-11 h-11 rounded-2xl glass-btn-light flex items-center justify-center disabled:opacity-60"
-    >
-      {children}
-    </button>
   );
 }
 

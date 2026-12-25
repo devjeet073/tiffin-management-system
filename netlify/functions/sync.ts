@@ -1,6 +1,6 @@
 import type { Handler } from '@netlify/functions';
-import { authenticate, ensureSchema, getSql, hasDatabaseUrl, jsonResponse } from './_db';
-import { pushRoomUserChanges } from './_roomSync';
+import { authenticate, ensureSchema, errorResponse, getSql, hasDatabaseUrl, jsonResponse } from './_db';
+import { isTooLarge, pushRoomUserChanges } from './_roomSync';
 import {
   type EachRow,
   type RejectedRow,
@@ -442,6 +442,9 @@ export const handler: Handler = async (event) => {
       if (claims.role === 'admin') {
         await pushAdminChanges(payload, each);
       } else {
+        if (isTooLarge(event.body, payload)) {
+          return jsonResponse(413, { error: 'Too much data in one sync.' });
+        }
         await pushRoomUserChanges(payload, claims, each);
       }
     }
@@ -727,8 +730,6 @@ export const handler: Handler = async (event) => {
       },
     });
   } catch (error) {
-    return jsonResponse(500, {
-      error: error instanceof Error ? error.message : 'Sync failed',
-    });
+    return errorResponse(error, 'Sync failed. It will try again.');
   }
 };

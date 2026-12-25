@@ -1,6 +1,7 @@
 # Simple screens for Masi and her customers
 
-Status: waiting for approval
+Status: approved 2026-12-25. Built in three parts: 1. new look and Today (built), 2. Money (built),
+3. customer page (built). Still to do: simpler wording on the detailed screens under More.
 
 ## Why
 
@@ -128,7 +129,7 @@ the text is technical.
 - **Earlier meals and bills:** a simple list, closed at first.
 - Members see the same page without the payment and mistake buttons. On a split meal they see their
   own number; on a room total they see the room's number.
-- Change PIN, Language and Sign out at the bottom, for customers and members.
+- Messages, Change PIN, Language, Sync and Sign out at the bottom, for customers and members.
 - Masi adds people and regular schedules for them. These leave the customer's phone (our call).
 
 ## Supporting work

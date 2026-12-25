@@ -16,6 +16,9 @@ export interface SessionClaims {
 
 export const DEFAULT_PIN = '1234';
 
+/** From .env.example: publicly known, so never usable as a key */
+const EXAMPLE_AUTH_SECRET = 'change-this-to-a-long-random-secret';
+
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 let schemaInitialized = false;
 
@@ -32,7 +35,10 @@ export function getSql() {
 }
 
 function getAuthSecret(): string {
-  const secret = process.env.AUTH_SECRET || process.env.DATABASE_URL;
+  const configured = process.env.AUTH_SECRET?.trim();
+  // DATABASE_URL holds a password only the server knows, so it is a safe stand-in
+  const secret =
+    configured && configured !== EXAMPLE_AUTH_SECRET ? configured : process.env.DATABASE_URL;
   if (!secret) throw new Error('AUTH_SECRET environment variable is not configured.');
   return secret;
 }
@@ -118,9 +124,16 @@ export function jsonResponse(statusCode: number, body: unknown) {
     headers: {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
     },
     body: JSON.stringify(body),
   };
+}
+
+/** Details go to the server log only: database errors describe tables and hosts. */
+export function errorResponse(error: unknown, message: string) {
+  console.error(message, error);
+  return jsonResponse(500, { error: message });
 }
 
 export async function ensureSchema(): Promise<void> {

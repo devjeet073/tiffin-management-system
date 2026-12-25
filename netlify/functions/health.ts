@@ -23,11 +23,12 @@ export const handler: Handler = async () => {
       serverTime: new Date().toISOString(),
     });
   } catch (error) {
+    console.error('Health check failed', error);
     return jsonResponse(500, {
       ok: false,
       mode: 'neon',
       databaseConnected: false,
-      error: error instanceof Error ? error.message : 'Database connection failed',
+      error: 'Database connection failed',
     });
   }
 };

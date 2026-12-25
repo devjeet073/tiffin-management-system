@@ -54,20 +54,13 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
       >
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="font-bold text-[#3A2116] text-base">Edit Profile</h3>
-            <p className="text-xs text-[#755B4C]">
-              Role:{' '}
-              {currentUser.role === 'admin'
-                ? t.adminRole
-                : currentUser.role === 'customer'
-                  ? t.customerRole
-                  : t.memberRole}
-            </p>
+            <h3 className="font-bold text-[#3A2116] text-xl">{t.simple.profile}</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full glass-btn-light flex items-center justify-center text-[#3A2116]"
+            aria-label={t.simple.close}
+            className="w-11 h-11 rounded-2xl glass-btn-light flex items-center justify-center text-[#3A2116]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -75,7 +68,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
 
         <div className="space-y-2.5">
           <div>
-            <label className="block text-xs font-semibold text-[#755B4C] mb-1">Name</label>
+            <label className="block text-xs font-semibold text-[#755B4C] mb-1">{t.simple.yourName}</label>
             <div className="relative">
               <User className="w-4 h-4 text-[#755B4C] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -89,14 +82,13 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
 
           <div>
             <label className="block text-xs font-semibold text-[#755B4C] mb-1">
-              {t.rooms.phone}
+              {t.simple.phoneNumber}
             </label>
             <div className="relative">
               <Phone className="w-4 h-4 text-[#755B4C] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="Mobile number"
                 className="w-full rounded-2xl glass-input pl-10 pr-3 py-2 text-sm"
               />
             </div>
@@ -130,7 +122,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
 
           <div>
             <label className="block text-xs font-semibold text-[#755B4C] mb-1">
-              New PIN (optional)
+              {t.simple.newPin}
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-[#755B4C] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -139,7 +131,6 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
                 inputMode="numeric"
                 value={newPin}
                 onChange={(e) => setNewPin(e.target.value)}
-                placeholder="Leave blank to keep current PIN"
                 className="w-full rounded-2xl glass-input pl-10 pr-3 py-2 text-sm"
               />
             </div>
@@ -152,16 +143,16 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-full glass-btn-light text-xs font-semibold text-[#3A2116]"
+            className="px-5 min-h-11 rounded-2xl glass-btn-light text-sm font-semibold text-[#3A2116]"
           >
             {t.common.cancel}
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="px-5 py-2 rounded-full glass-btn-sage text-xs font-semibold disabled:opacity-50"
+            className="px-6 min-h-11 rounded-2xl glass-btn-sage text-sm font-semibold disabled:opacity-50"
           >
-            {saving ? 'Saving...' : t.common.save}
+            {saving ? t.simple.saving : t.simple.save}
           </button>
         </div>
       </form>

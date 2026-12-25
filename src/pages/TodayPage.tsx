@@ -33,6 +33,7 @@ import {
   getDefaultMealTypeForTime,
   todayIso,
 } from '../utils/dateUtils';
+import { roomPerson } from '../utils/roomUtils';
 import type { MealFocus } from './MealsPage';
 
 const MEAL_ICONS = { breakfast: Coffee, lunch: Soup, dinner: CookingPot };
@@ -426,10 +427,7 @@ function RoomRow({
   else if (isSuggestion && row.source === 'not_taken') status = t.simple.notTaken;
 
   const canOpen = lock && lock !== 'request';
-  const person =
-    room.primaryCustomerName && room.primaryCustomerName !== room.name
-      ? room.primaryCustomerName
-      : room.name;
+  const person = roomPerson(room);
 
   const main = (
     <>
@@ -517,11 +515,26 @@ function MistakeCard({ report }: { report: MistakeReport }) {
   const [isBusy, setIsBusy] = useState(false);
   const { request, entry, room } = report;
 
+  // The total alone would not show that one person's number moved to another
+  const before = new Map(request.originalMemberAllocations.map((a) => [a.memberId, a]));
+  const after = new Map((request.requestedMemberAllocations ?? []).map((a) => [a.memberId, a]));
+  const people =
+    request.type === 'correction' && after.size > 0
+      ? [...new Map([...before, ...after]).values()]
+          .map((a) => ({
+            ...a,
+            from: before.get(a.memberId)?.quantity ?? 0,
+            to: after.get(a.memberId)?.quantity ?? 0,
+          }))
+          .filter((a) => a.from !== a.to)
+      : [];
+
   const sentence = (language: 'en' | 'gu') => {
     const { simple } = getT(language);
     const meal = `${room.name}, ${mealLabel(entry.mealType, language)}, ${formatDisplayDate(entry.mealDate, language)}`;
-    return request.type === 'cancellation'
-      ? `${meal}: ${simple.didNotTake}`
+    if (request.type === 'cancellation') return `${meal}: ${simple.didNotTake}`;
+    return people.length > 0
+      ? meal
       : `${meal}: ${request.requestedTotalQuantity}, ${simple.notNumber} ${request.originalTotalQuantity}?`;
   };
 
@@ -547,6 +560,15 @@ function MistakeCard({ report }: { report: MistakeReport }) {
           </span>
         )}
       </p>
+      {people.length > 0 && (
+        <ul className="text-lg">
+          {people.map((p) => (
+            <li key={p.memberId}>
+              {p.memberName}: {p.from} → <strong>{p.to}</strong>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <button
           type="button"

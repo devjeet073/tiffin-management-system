@@ -1,5 +1,5 @@
 import { db } from '../db/database';
-import type { Bill, BillLineItem, MealEntry, MealType } from '../types/domain';
+import type { Bill, BillLineItem, MealEntry, MealType, Room } from '../types/domain';
 
 /**
  * Money rules shared by bills, payments and adjustments. Call these inside a transaction.
@@ -70,13 +70,27 @@ export async function changeRoomBalance(roomId: string, delta: number): Promise<
   });
 }
 
-/** Brings a draft in line with its meals, which can still be corrected or cancelled. */
-export async function refreshDraftLines(bill: Bill): Promise<Bill> {
-  const linked = await db.mealEntries.where('billId').equals(bill.id).toArray();
-  const lineItems = [
+/** A draft's lines as its meals are now, plus its plan charges */
+export function draftLineItems(bill: Bill, linked: MealEntry[]): BillLineItem[] {
+  return [
     ...buildMealLines(linked.filter(isChargeable)),
     ...bill.lineItems.filter((l) => !l.mealType),
   ];
+}
+
+/**
+ * Whether finalizing a draft puts the room balance on it. Credit always comes off the next bill;
+ * older dues only when the admin chose to carry them.
+ */
+export function carriesBalance(draft: Bill, room: Room): boolean {
+  const wantsPrevious = draft.includesPreviousOutstanding ?? draft.previousOutstanding !== 0;
+  return wantsPrevious || room.outstandingBalance < 0;
+}
+
+/** Brings a draft in line with its meals, which can still be corrected or cancelled. */
+export async function refreshDraftLines(bill: Bill): Promise<Bill> {
+  const linked = await db.mealEntries.where('billId').equals(bill.id).toArray();
+  const lineItems = draftLineItems(bill, linked);
   const { net: _net, ...totals } = billTotals(
     lineItems,
     bill.previousOutstanding,
@@ -95,9 +109,7 @@ export async function finalizeBill(billId: string, actorUserId: string): Promise
   const room = await db.rooms.get(draft.roomId);
   if (!room) throw new Error('Room not found');
 
-  // Credit always comes off the next bill; older dues only when the admin chose to carry them
-  const wantsPrevious = draft.includesPreviousOutstanding ?? draft.previousOutstanding !== 0;
-  const carries = wantsPrevious || room.outstandingBalance < 0;
+  const carries = carriesBalance(draft, room);
   const previousOutstanding = carries ? room.outstandingBalance : 0;
   const { net, ...totals } = billTotals(
     draft.lineItems,

@@ -1247,7 +1247,7 @@ const rawRepository = {
       recipientRoomId: room.id,
       eventType: 'bill_generated',
       title: `New Bill ${bill.billNumber}`,
-      message: `${room.name}: ${input.frequency} bill (${input.periodStart} to ${input.periodEnd}) total ₹${bill.totalPayable}.`,
+      message: `${room.name}: bill (${input.periodStart} to ${input.periodEnd}) total ₹${bill.totalPayable}.`,
       relatedId: bill.id,
     });
 

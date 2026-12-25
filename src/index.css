@@ -37,7 +37,7 @@
   body,
   #root {
     overscroll-behavior: none;
-    touch-action: pan-x pan-y;
+    touch-action: manipulation;
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;

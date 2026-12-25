@@ -1,8 +1,10 @@
 import type { Handler } from '@netlify/functions';
+import { minPinLength, pinProblem } from '../../src/utils/pinRules';
 import {
   DEFAULT_PIN,
   authenticate,
   ensureSchema,
+  errorResponse,
   getSql,
   hasDatabaseUrl,
   hashPin,
@@ -23,6 +25,10 @@ interface AuthBody {
 const ATTEMPT_WINDOW_MINUTES = 15;
 const MAX_ATTEMPTS_PER_DEVICE = 5;
 const MAX_ATTEMPTS_PER_ACCOUNT = 50;
+/** All accounts together. Generous, because mobile networks put many phones behind one address. */
+const MAX_ATTEMPTS_PER_ADDRESS = 60;
+/** Checked when there is no such account, so the answer takes equally long */
+const UNKNOWN_ACCOUNT_HASH = hashPin('no such account');
 
 /** Counts this attempt before the PIN is checked, so parallel guesses cannot slip through. */
 async function countAttempt(key: string): Promise<number> {
@@ -87,20 +93,25 @@ export const handler: Handler = async (event) => {
       `;
 
       const invalid = { error: 'Name, phone or PIN is incorrect.' };
-      if (users.length === 0) return jsonResponse(401, invalid);
-
       const ip = event.headers['x-nf-client-connection-ip'] || 'unknown';
-      const accountKey = String(users[0].id);
+      // Unknown names are counted too, otherwise only real accounts would ever be locked
+      const accountKey = users.length > 0 ? String(users[0].id) : `unknown:${pinVersion(identifier)}`;
       const deviceKey = `${accountKey}|${ip}`;
       const deviceAttempts = await countAttempt(deviceKey);
       // Attempts already blocked per device do not count towards the account-wide limit
       if (
         deviceAttempts > MAX_ATTEMPTS_PER_DEVICE ||
-        (await countAttempt(accountKey)) > MAX_ATTEMPTS_PER_ACCOUNT
+        (await countAttempt(accountKey)) > MAX_ATTEMPTS_PER_ACCOUNT ||
+        (await countAttempt(`address:${ip}`)) > MAX_ATTEMPTS_PER_ADDRESS
       ) {
         return jsonResponse(429, {
           error: `Too many attempts. Try again in ${ATTEMPT_WINDOW_MINUTES} minutes.`,
         });
+      }
+
+      if (users.length === 0) {
+        verifyPin(pin, UNKNOWN_ACCOUNT_HASH);
+        return jsonResponse(401, invalid);
       }
 
       // Names and phones are not unique, so the PIN decides between accounts that share one.
@@ -118,7 +129,12 @@ export const handler: Handler = async (event) => {
         }
         return jsonResponse(401, invalid);
       }
-      await sql`DELETE FROM login_attempts WHERE key IN (${deviceKey}, ${accountKey})`;
+      // Only the counted account may clear its count. Otherwise a customer who takes the admin's
+      // name could keep resetting it with their own PIN and guess the admin PIN forever.
+      if (user.id === users[0].id) {
+        await sql`DELETE FROM login_attempts WHERE key IN (${deviceKey}, ${accountKey})`;
+      }
+      await sql`DELETE FROM login_attempts WHERE window_ends_at < NOW()`;
 
       const mustChangePin = pin === DEFAULT_PIN;
       const token = signSessionToken({
@@ -149,18 +165,24 @@ export const handler: Handler = async (event) => {
       const claims = await authenticate(event.headers.authorization || event.headers.Authorization);
       if (!claims) return jsonResponse(401, { error: 'Unauthorized' });
 
-      const newPin = (body.newPin || '').trim();
-      if (newPin.length < 4) {
-        return jsonResponse(400, { error: 'PIN must be at least 4 characters.' });
-      }
-
-      if (newPin === DEFAULT_PIN) {
-        return jsonResponse(400, { error: 'Choose a PIN other than 1234.' });
-      }
-
       const targetId = body.targetUserId || claims.userId;
       if (targetId !== claims.userId && (claims.role !== 'admin' || claims.mustChangePin)) {
         return jsonResponse(403, { error: 'Only Admin can change another user PIN.' });
+      }
+
+      const targets = await sql`SELECT role FROM users WHERE id = ${targetId}`;
+      if (targets.length === 0) return jsonResponse(404, { error: 'Account not found.' });
+
+      const newPin = (body.newPin || '').trim();
+      const isAdminPin = targets[0].role === 'admin';
+      const problem = pinProblem(newPin, isAdminPin);
+      if (problem === 'short') {
+        return jsonResponse(400, {
+          error: `PIN must be at least ${minPinLength(isAdminPin)} digits.`,
+        });
+      }
+      if (problem === 'easy') {
+        return jsonResponse(400, { error: 'Choose a PIN other than 1234, 0000 or similar.' });
       }
 
       const pinHash = hashPin(newPin);
@@ -181,8 +203,6 @@ export const handler: Handler = async (event) => {
 
     return jsonResponse(400, { error: 'Unsupported auth action.' });
   } catch (error) {
-    return jsonResponse(500, {
-      error: error instanceof Error ? error.message : 'Auth request failed',
-    });
+    return errorResponse(error, 'Something went wrong. Please try again.');
   }
 };

@@ -12,7 +12,9 @@ export function downloadTextFile(filename: string, content: string, mimeType: st
 
 export function exportRowsToCsv(filename: string, headers: string[], rows: (string | number)[][]): void {
   const escape = (val: string | number) => {
-    const str = String(val ?? '');
+    let str = String(val ?? '');
+    // A name like "=HYPERLINK(...)" would run as a formula in Excel. Phone numbers (+91...) stay.
+    if (typeof val === 'string' && /^([=@\t\r]|[+-](?![\d\s]))/.test(str)) str = `'${str}`;
     if (str.includes(',') || str.includes('"') || str.includes('\n')) {
       return `"${str.replace(/"/g, '""')}"`;
     }

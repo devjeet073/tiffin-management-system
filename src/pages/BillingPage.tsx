@@ -34,7 +34,7 @@ function closedWithoutPayment(bill: Bill): number {
   return Math.max(0, bill.totalPayable - bill.paidAmount - bill.remainingBalance);
 }
 
-export function BillingPage() {
+export function BillingPage({ startRoomId = '' }: { startRoomId?: string }) {
   const { currentUser, settings, lang, t } = useApp();
   const isAdmin = currentUser.role === 'admin';
   const isMember = currentUser.role === 'member';
@@ -68,7 +68,7 @@ export function BillingPage() {
   const roomMap = new Map(rooms.map((r) => [r.id, r]));
 
   // Bill generator state
-  const [billRoomId, setBillRoomId] = useState('');
+  const [billRoomId, setBillRoomId] = useState(startRoomId);
   const [frequency, setFrequency] = useState<BillingFrequency>('weekly');
   const [periodStart, setPeriodStart] = useState(
     () => getCurrentBillingPeriod('weekly', settings.weekStartDay).periodStart
