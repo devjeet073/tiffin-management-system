@@ -29,7 +29,8 @@ export function BillShare({ billId }: { billId: string }) {
       bill
         ? JSON.stringify({
             receipt: bill.receipt,
-            customer: `${roomPerson(bill.room)} · ${bill.room.roomNumber}`,
+            // Some rooms have the person's name as their number
+            customer: [...new Set([roomPerson(bill.room), bill.room.roomNumber])].join(' · '),
             businessName: settings.businessName,
             upiId: settings.upiId,
             lang,
